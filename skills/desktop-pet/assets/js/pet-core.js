@@ -247,13 +247,18 @@ export class Pet {
   }
 
   // A click on it. One too many, too fast, and it is fed up -- cross, and tells you so.
+  // Says something, in a bubble over its head.
+  tell(text, seconds = SPEECH_S) {
+    this.speech = text;
+    this.speechLeft = seconds;
+  }
+
   poke() {
     this.pokes = this.pokes.filter((at) => this.clock - at < POKE_WINDOW_S);
     this.pokes.push(this.clock);
     if (this.pokes.length < POKES_TO_FUME) return;
     this.pokes = [];
-    this.speech = this.skin.fedUp;
-    this.speechLeft = SPEECH_S;
+    this.tell(this.skin.fedUp);
     this.feel("angry", SPEECH_S);
   }
 

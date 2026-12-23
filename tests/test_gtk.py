@@ -117,3 +117,19 @@ def test_the_saw_and_what_it_says_draw_without_error(window):
     _pump(0.3)
     assert pet.pet.speech == pet.pet.skin.fed_up
     pet.stop()
+
+
+def test_one_line_and_every_costume_draws(window):
+    import desktop_pet
+
+    win, _, _ = window
+    pet = desktop_pet.attach(win, skin="wizard")
+    assert isinstance(pet, GtkPet) and pet.pet.skin.key == "wizard"
+    pet.pet.rng = Mulberry32(4)
+    assert _landed(pet)
+    assert pet.skin_menu().get_children()[0].get_label() == "Latex V2"
+    for key in ("astronaut", "cat", "amir"):
+        pet._chose(key)
+        _pump(0.15)
+        assert pet.pet.skin.key == key
+    pet.stop()

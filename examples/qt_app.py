@@ -1,4 +1,4 @@
-"""A small Qt window with the pet in it:  python examples/qt_app.py [--cat] [--gnss] [--desktop]"""
+"""A small Qt window with the pet in it:  python examples/qt_app.py [--skin chef] [--gnss] [--desktop]"""
 
 import sys
 from pathlib import Path
@@ -27,7 +27,7 @@ def main() -> int:
     window.show()
 
     kind = DesktopPet if "--desktop" in sys.argv else WindowPet
-    pet = kind(window, skin="cat" if "--cat" in sys.argv else "clawd", acts="gnss" if "--gnss" in sys.argv else None)
+    pet = kind(window, skin=sys.argv[sys.argv.index("--skin") + 1] if "--skin" in sys.argv else "amir", acts="gnss" if "--gnss" in sys.argv else None)
     pet.start()
     buttons["Save"].clicked.connect(pet.pet.cheer)
     buttons["Fail"].clicked.connect(lambda: pet.pet.feel("angry", 5))

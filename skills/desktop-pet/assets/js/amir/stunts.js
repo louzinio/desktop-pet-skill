@@ -13,7 +13,8 @@ export class Stunts extends Shows {
     for (let i = 0; i < 14; i += 1) {
       const across = 26.0 * Math.sin(i * 2.4);
       const up = 30.0 + 9.0 * Math.sin(i * 5.1);
-      this.look.bits.push([x + across * t, Math.min(-1.0, y - up * t + 42.0 * t * t), "ryagp"[mod(i, 5)]]);
+      const side = across > 0.0 ? 15.0 : -15.0;
+      this.look.bits.push([x + side + across * t, Math.min(-1.0, y - up * t + 42.0 * t * t), "ryagp"[mod(i, 5)]]);
     }
   }
 

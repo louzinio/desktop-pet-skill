@@ -140,6 +140,38 @@ def test_the_pet_draws_without_error_in_every_state(app):
     window.close()
 
 
+def test_one_line_finds_the_window_and_the_clothes(app):
+    import desktop_pet
+
+    window, _, _ = _window(app)
+    pet = desktop_pet.attach(skin="chef")
+    assert isinstance(pet, qt.WindowPet) and pet._host is window and pet.pet.skin.key == "chef"
+    pet.pet.rng = Mulberry32(4)
+    assert _landed(app, pet)
+    names = [action.text() for action in pet.skin_menu().actions() if action.text()]
+    assert names[:2] == ["Latex V2", "Latex OG"] and "Astronaut" in names
+    for key in ("astronaut", "cat", "amir"):
+        pet.set_skin(key)
+        _pump(app, 0.1)
+        window.grab()
+    pet.stop()
+    window.close()
+
+
+def test_a_pet_that_cannot_start_never_hurts_the_app(app, monkeypatch):
+    import desktop_pet
+
+    nobody = desktop_pet.attach("not a window")
+    assert not nobody
+    nobody.pet.cheer()
+    nobody.pet.feel("happy", 3)
+    nobody.pet.thinking = True
+    window, _, _ = _window(app)
+    monkeypatch.setenv("DESKTOP_PET", "0")
+    assert not desktop_pet.attach(window)
+    window.close()
+
+
 def test_the_desktop_pet_roams_as_its_own_window(app):
     window, _, _ = _window(app)
     pet = qt.DesktopPet(window)

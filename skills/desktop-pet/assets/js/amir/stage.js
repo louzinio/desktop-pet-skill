@@ -41,6 +41,8 @@ export const PALETTE = {
 // Z z zip and buckle, C claws, b blush, B h the boxers and their hearts, x a sparkle.
 export const SPARKLE = "x";
 export const ANGRY = { S: "T", s: "M" };
+export const RIM = { u: "E", W: "K" };
+// White would melt into a white window, so where it meets the outside it gets an edge.
 
 // To the nearest cell. The hair on top settles a joint that eases onto a half cell from
 // below, so every language rounds it the same way.
@@ -346,6 +348,7 @@ export function compose(pose, look, tail, breath = 0, flip = false) {
   for (const [x, y, letter] of look.bits) {
     c.put(nearest(x), nearest(y), letter);
   }
+  _drawRim(c);
   if (look.balloon !== null) {
     _drawBalloon(c, look.balloon, look.balloon[3] === "B" ? pose.lift : 0.0);
   }
@@ -567,11 +570,11 @@ export function _drawBubble(c, x, y) {
     for (let dx = -19; dx < 19; dx += 1) {
       const across = Math.abs(dx + 0.5);
       if (inner <= across && across < half) {
-        c.put(x + dx, y + dy, dx * dy > 40 ? "U" : "u");
+        c.put(x + dx, y + dy, dx * dy > 40 ? "U" : "w");
       }
     }
   }
-  c.sheen(x - 14, 28, y - 9, 1, ["..WW", ".W..", "W...", "W..."]);
+  c.sheen(x - 14, 28, y - 9, 1, ["..LL", ".L..", "L...", "L..."]);
 }
 
 export function _drawCollar(c, x, y) {
@@ -815,6 +818,30 @@ export function _drawLights(c, t) {
         c.put(x + dx, y + dy, "yapr"[mod(i, 4)]);
       }
     }
+  }
+}
+
+export function _drawRim(c) {
+  const edges = [];
+  for (const [r, row] of [...c.cells].entries()) {
+    if (!row.includes("u") && !row.includes("W")) {
+      continue;
+    }
+    for (const [x, letter] of [...row].entries()) {
+      if (!["u", "W"].includes(letter) || !(0 < r && r < ROWS - 1) || !(0 < x && x < COLUMNS - 1)) {
+        continue;
+      }
+      const around = [[r, x - 1], [r, x + 1], [r - 1, x], [r + 1, x]];
+      const empty = [...around].filter(([y, k]) => c.cells[y][k] === ".");
+      if (0 < empty.length && empty.length < 3) {
+        for (const [y, k] of empty) {
+          edges.push([y, k, RIM[letter]]);
+        }
+      }
+    }
+  }
+  for (const [y, k, letter] of edges) {
+    c.cells[y][k] = letter;
   }
 }
 

@@ -3,7 +3,7 @@ import json
 import pytest
 from make_trace import TRACE, check
 
-from desktop_pet.core import ACT_PACKS, CAT, CLAWD, Bounds, Ledge, Mood, Mulberry32, Pet, act_view, frame
+from desktop_pet.core import ACT_PACKS, AMIR, CAT, Bounds, Ledge, Mood, Mulberry32, Pet, act_view, frame
 
 BOUNDS = Bounds(0.0, 0.0, 1000.0, 700.0)
 FLOOR = Ledge(0.0, 1000.0, 700.0)
@@ -63,15 +63,21 @@ def test_an_act_pack_is_opt_in():
     assert act_view(pet).labels[0][0] == "SEARCH"
 
 
-@pytest.mark.parametrize("skin", [CLAWD, CAT])
+def _shape(skin):
+    """Rows and columns of a frame: a drawn skin's is its body, a puppet's has room round it."""
+    from desktop_pet.amir import COLUMNS, ROWS
+
+    return (ROWS, {COLUMNS}) if skin.rig is not None else (skin.rows, {skin.columns})
+
+
+@pytest.mark.parametrize("skin", [AMIR, CAT], ids=lambda skin: skin.key)
 def test_every_frame_has_the_skin_s_shape(skin):
     pet = Pet(500.0, 0.0, rng=Mulberry32(2))
     pet.skin = skin
     for _ in range(600):
         pet.step(1 / 60, [FLOOR], (500.0, 600.0), BOUNDS)
         rows = frame(pet)
-        assert len(rows) == skin.rows
-        assert {len(row) for row in rows} == {skin.columns}
+        assert (len(rows), {len(row) for row in rows}) == _shape(skin)
 
 
 def _standing(skin=CAT):
@@ -92,18 +98,15 @@ def _play(pet, act, every=1 / 60):
     return seen
 
 
-@pytest.mark.parametrize("skin", [CLAWD, CAT], ids=lambda skin: skin.key)
+@pytest.mark.parametrize("skin", [AMIR, CAT], ids=lambda skin: skin.key)
 def test_every_everyday_act_plays_through_and_ends(skin):
     from desktop_pet.core import EVERYDAY_ACTS
 
     for act in EVERYDAY_ACTS:
         pet = _standing(skin)
-        if act == "oops" and skin.back is None:
-            assert not pet.perform(act)  # nothing to show from behind
-            continue
         seen = _play(pet, act)
         assert seen and pet.act is None, act
-        assert all(len(row) == skin.columns for _t, rows, _view in seen for row in rows), act
+        assert all({len(row)} == _shape(skin)[1] for _t, rows, _view in seen for row in rows), act
 
 
 def test_oops_shows_the_thong_from_behind_then_blushes():
@@ -126,7 +129,7 @@ def test_saw_lifts_a_plank_saws_it_and_drops_two_halves():
     assert split and all([name for name, *_ in view.props] == ["half_plank"] * 2 for view in split)
 
 
-@pytest.mark.parametrize("skin", [CLAWD, CAT], ids=lambda skin: skin.key)
+@pytest.mark.parametrize("skin", [AMIR, CAT], ids=lambda skin: skin.key)
 def test_poked_too_often_too_fast_it_says_its_line(skin):
     from desktop_pet.core import POKES_TO_FUME, SPEECH_S
 
@@ -164,3 +167,17 @@ def test_stroked_with_the_cursor_it_purrs():
         x = 500.0 + (6.0 if i % 20 < 10 else -6.0)
         pet.step(1 / 60, [FLOOR], (x, 672.0), BOUNDS)
     assert pet.purring and pet.eyes_closed and pet.tail_up
+
+
+def test_an_unknown_skin_is_him_as_he_is():
+    from desktop_pet.core import skin_named
+
+    assert skin_named("clawd") is AMIR and skin_named("") is AMIR  # apps that still ask for an old one
+
+
+def test_it_can_be_told_what_to_say():
+    pet = _standing()
+    pet.tell("Saved!", 1.0)
+    assert act_view(pet).speech == "Saved!"
+    _run(pet, 1.1)
+    assert pet.speech is None

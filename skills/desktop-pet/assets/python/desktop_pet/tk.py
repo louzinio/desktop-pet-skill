@@ -6,8 +6,9 @@
 
 Tk widgets cannot be transparent, so the pet is drawn as a handful of small coloured
 frames -- one per block of same-coloured pixels -- placed over the window, and only the
-ones that changed are touched. Everything else in the window stays clickable. The body, the face, the feelings, the tears, puffs, dust,
-hearts and veins, the act props, the fly, the dizzy stars and the thinking dots are drawn,
+ones that changed are touched. Everything else in the window stays clickable, and a
+right-click on the pet opens the skin menu. The body, the face, the feelings, the tears,
+puffs, dust, hearts and veins, the act props, the fly, the dizzy stars and the thinking dots are drawn,
 and what it says comes up in a small label over its head; the text marks ("!", "z"...)
 are not drawn.
 """
@@ -19,7 +20,7 @@ import time
 import tkinter as tk
 from collections.abc import Callable, Iterable
 
-from .core import GNSS_ACTS, PROPS, Bounds, Ledge, Pet, act_view, cells, frame, runs, skin_named
+from .core import GNSS_ACTS, PROPS, SKINS, Bounds, Ledge, Pet, act_view, cells, frame, runs, skin_named
 
 FRAME_MS = 16
 PERCH_REFRESH_S = 0.5
@@ -68,8 +69,10 @@ def _blocks(rows: list[str], solid: bool) -> list[tuple[int, int, int, int, str]
 
 class TkPet:
     def __init__(self, root, skin: str = "amir", acts: dict | str | None = None,
-                 perches: Iterable[str] | Callable | None = None) -> None:
+                 perches: Iterable[str] | Callable | None = None,
+                 on_skin: Callable[[str], None] | None = None) -> None:
         self.root = root
+        self._on_skin = on_skin
         self.pet = Pet(0.0, 0.0)
         self.pet.skin = skin_named(skin)
         self.pet.acts = dict(GNSS_ACTS if acts == "gnss" else (acts or {}))
@@ -108,6 +111,25 @@ class TkPet:
 
     def set_skin(self, key: str) -> None:
         self.pet.skin = skin_named(key)
+
+    def skin_menu(self) -> tk.Menu:
+        menu = tk.Menu(self.root, tearoff=0)
+        for place, skin in enumerate(SKINS.values()):
+            if place == 2:  # his two selves, then his clothes
+                menu.add_separator()
+            menu.add_command(label=("• " if skin is self.pet.skin else "   ") + skin.name,
+                             command=lambda key=skin.key: self._chose(key))
+        return menu
+
+    def _pick_skin(self, event) -> None:
+        self.skin_menu().tk_popup(event.x_root, event.y_root)
+
+    def _chose(self, key: str) -> None:
+        if key != self.pet.skin.key:
+            self.set_skin(key)
+            self.pet.cheer()
+            if self._on_skin is not None:
+                self._on_skin(key)
 
     # -- each frame ------------------------------------------------------------------------
 
@@ -174,6 +196,8 @@ class TkPet:
             tile.bind("<B1-Motion>", self._move)
             tile.bind("<ButtonRelease-1>", self._release)
             tile.bind("<Double-Button-1>", self._double)
+            for button in ("<Button-3>", "<Button-2>"):  # the right one is 2 on a Mac
+                tile.bind(button, self._pick_skin)
             self._pool.append(tile)
             self._shown.append(None)
             self._colours.append("")

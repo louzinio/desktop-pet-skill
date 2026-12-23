@@ -386,6 +386,10 @@ class Pet:
             self.mood = Mood.AIR
             self.ledge = None
 
+    def tell(self, text: str, seconds: float = SPEECH_S) -> None:
+        """Says something, in a bubble over its head."""
+        self.speech, self.speech_left = text, seconds
+
     def poke(self) -> None:
         """A click on it. One too many, too fast, and it is fed up - cross,
         and tells you so."""
@@ -393,7 +397,7 @@ class Pet:
         if len(self._pokes) < POKES_TO_FUME:
             return
         self._pokes = []
-        self.speech, self.speech_left = self.skin.fed_up, SPEECH_S
+        self.tell(self.skin.fed_up)
         self.feel("angry", SPEECH_S)
 
     def watch(self, x: float, y: float, seconds: float = 1.5) -> None:

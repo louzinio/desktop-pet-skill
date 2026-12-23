@@ -1,4 +1,4 @@
-"""A small Tkinter window with the pet in it:  python examples/tk_app.py [--cat]"""
+"""A small Tkinter window with the pet in it:  python examples/tk_app.py [--skin chef]"""
 
 import sys
 import tkinter as tk
@@ -19,7 +19,7 @@ def main() -> None:
     progress.pack(fill="x", padx=12, pady=12)
     row = ttk.Frame(root)
     row.pack(side="bottom", fill="x", padx=12, pady=12)
-    pet = TkPet(root, skin="cat" if "--cat" in sys.argv else "clawd")
+    pet = TkPet(root, skin=sys.argv[sys.argv.index("--skin") + 1] if "--skin" in sys.argv else "amir")
     ttk.Button(row, text="Save", command=pet.pet.cheer).pack(side="left", expand=True, fill="x")
     ttk.Button(row, text="Fail", command=lambda: pet.pet.feel("angry", 5)).pack(side="left", expand=True, fill="x")
 

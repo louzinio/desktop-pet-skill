@@ -29,6 +29,9 @@ PALETTE = {
 Z z zip and buckle, C claws, b blush, B h the boxers and their hearts, x a sparkle."""
 SPARKLE = "x"
 ANGRY = {"S": "T", "s": "M"}
+RIM = {"u": "E", "W": "K"}
+"""White would melt into a white window, so where it meets the outside it gets an edge."""
+
 
 def nearest(value: float) -> int:
     """To the nearest cell. The hair on top settles a joint that eases onto a half cell from
@@ -291,6 +294,7 @@ def compose(pose: dict[str, float], look: Look, tail: list[float], breath: int =
     _draw_props(c, look, 2)
     for x, y, letter in look.bits:
         c.put(nearest(x), nearest(y), letter)
+    _draw_rim(c)
     if look.balloon is not None:
         _draw_balloon(c, look.balloon, pose["lift"] if look.balloon[3] == "B" else 0.0)
     if look.lights >= 0.0:
@@ -469,8 +473,8 @@ def _draw_bubble(c: Canvas, x: int, y: int) -> None:
         for dx in range(-19, 19):
             across = abs(dx + 0.5)
             if inner <= across < half:
-                c.put(x + dx, y + dy, "U" if dx * dy > 40 else "u")
-    c.sheen(x - 14, 28, y - 9, 1, ("..WW", ".W..", "W...", "W..."))
+                c.put(x + dx, y + dy, "U" if dx * dy > 40 else "w")
+    c.sheen(x - 14, 28, y - 9, 1, ("..LL", ".L..", "L...", "L..."))
 
 
 def _draw_collar(c: Canvas, x: int, y: int) -> None:
@@ -670,6 +674,23 @@ def _draw_lights(c: Canvas, t: float) -> None:
         for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1)):
             if c.get(x + dx, y + dy) in "KHG":
                 c.put(x + dx, y + dy, "yapr"[i % 4])
+
+
+def _draw_rim(c: Canvas) -> None:
+    edges = []
+    for r, row in enumerate(c.cells):
+        if "u" not in row and "W" not in row:
+            continue
+        for x, letter in enumerate(row):
+            if letter not in ("u", "W") or not 0 < r < ROWS - 1 or not 0 < x < COLUMNS - 1:
+                continue
+            around = ((r, x - 1), (r, x + 1), (r - 1, x), (r + 1, x))
+            empty = [(y, k) for y, k in around if c.cells[y][k] == "."]
+            if 0 < len(empty) < 3:  # a wisp of steam stays a wisp
+                for y, k in empty:
+                    edges.append((y, k, RIM[letter]))
+    for y, k, letter in edges:
+        c.cells[y][k] = letter
 
 
 def _draw_smoke(c: Canvas, size: float, x: float) -> None:

@@ -93,8 +93,9 @@ def _alive(widget) -> bool:
     return True
 
 
-WIDTH = 120
-HEIGHT = 130
+WIDTH = 160
+HEIGHT = 200  # room below the feet for what hangs or falls off an edge
+BOX = 120  # what it says, and the noise round it, stay this wide
 FEET = 124
 FRAME_MS = 16
 PERCH_REFRESH_S = 0.5
@@ -196,7 +197,7 @@ def _paint_act(painter, pet: Pet, view: ActView, width: float, feet: float) -> N
     if view.noise is not None:
         rng = random.Random(view.noise)
         for _ in range(50):
-            painter.fillRect(QRectF(rng.randrange(0, int(width), 3), rng.randrange(0, int(top) + 20, 3), 3, 3),
+            painter.fillRect(QRectF(centre - BOX / 2 + rng.randrange(0, BOX, 3), rng.randrange(0, int(top) + 20, 3), 3, 3),
                              QColor(rng.choice(_NOISE)))
     for name, x, y, alpha in view.props:
         grid, palette = PROPS[name]
@@ -277,7 +278,7 @@ def _paint_speech(painter, text: str, width: float, top: float) -> None:
     font.setPixelSize(11)
     painter.setFont(font)
     flags = _enum("AlignmentFlag", "AlignCenter") | _enum("TextFlag", "TextWordWrap")
-    text_box = painter.boundingRect(QRectF(0, 0, width - 16, 200), flags, text)
+    text_box = painter.boundingRect(QRectF(0, 0, min(width, BOX) - 16, 200), flags, text)
     bubble = QRectF(width / 2 - text_box.width() / 2 - 6, top - 18 - text_box.height() - 6,
                     text_box.width() + 12, text_box.height() + 6)
     painter.setPen(QPen(QColor(_BUBBLE_EDGE), 1.5))
@@ -336,7 +337,9 @@ class _Base(QWidget):
 
     def skin_menu(self):
         menu = QMenu(self)
-        for skin in SKINS.values():
+        for place, skin in enumerate(SKINS.values()):
+            if place == 2:  # his two selves, then his clothes
+                menu.addSeparator()
             action = menu.addAction(skin.name)
             action.setCheckable(True)
             action.setChecked(skin is self.pet.skin)
@@ -561,6 +564,7 @@ class DesktopPet(_Base):
                  | _enum("WindowType", "WindowStaysOnTopHint") | _enum("WindowType", "WindowDoesNotAcceptFocus")
                  | _enum("WindowType", "NoDropShadowWindowHint"))
         super().__init__(host, None, flags, skin, acts, dark, perches, on_skin)
+        self._outline = None
         self.setAttribute(_enum("WidgetAttribute", "WA_TranslucentBackground"))
         self.setAttribute(_enum("WidgetAttribute", "WA_ShowWithoutActivating"))
         self.setFixedSize(WIDTH, HEIGHT)
@@ -579,13 +583,34 @@ class DesktopPet(_Base):
         return gx, gy
 
     def _ledges(self) -> list[Ledge]:
-        ledges = [
-            Ledge(float(area.left()), float(area.right()), float(area.bottom() + 1))
-            for area in (screen.availableGeometry() for screen in QGuiApplication.screens())
-        ]
+        ledges = self._floors()
         outline = self._host.frameGeometry()
         ledges.append(Ledge(float(outline.left() + 12), float(outline.right() - 12), float(outline.top()), self._host))
         return ledges + self._widget_ledges(self._to_pet_space)
+
+    def _floors(self) -> list[Ledge]:
+        return [
+            Ledge(float(area.left()), float(area.right()), float(area.bottom() + 1))
+            for area in (screen.availableGeometry() for screen in QGuiApplication.screens())
+        ]
+
+    def _tick(self) -> None:
+        super()._tick()
+        if QGuiApplication.platformName() == "xcb":
+            self._cut_out()
+
+    def _cut_out(self) -> None:
+        """X11 gives a window every click in its box, seen through or not: cut it to the picture."""
+        picture = QtGui.QImage(WIDTH, HEIGHT, _scoped(QtGui.QImage, "Format", "Format_ARGB32_Premultiplied"))
+        picture.fill(0)
+        painter = QPainter(picture)
+        paint_pet(painter, self.pet, WIDTH, FEET, self._dark_now())
+        painter.end()
+        if picture == self._outline:
+            return
+        self._outline = picture
+        mask = picture.createMaskFromColor(0, _enum("MaskMode", "MaskInColor"))
+        self.setMask(QtGui.QBitmap.fromImage(mask))
 
     def _cursor(self) -> tuple[float, float]:
         pos = QCursor.pos()

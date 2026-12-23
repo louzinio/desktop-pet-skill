@@ -15,7 +15,8 @@ class Stunts(Shows):
         for i in range(14):
             across = 26.0 * math.sin(i * 2.4)
             up = 30.0 + 9.0 * math.sin(i * 5.1)
-            self.look.bits.append((x + across * t, min(-1.0, y - up * t + 42.0 * t * t), "ryagp"[i % 5]))
+            side = 15.0 if across > 0.0 else -15.0  # from both sides of him, never over his face
+            self.look.bits.append((x + side + across * t, min(-1.0, y - up * t + 42.0 * t * t), "ryagp"[i % 5]))
 
     def _act_chop(self, pet, t: float) -> Pose:
         """Timber."""
