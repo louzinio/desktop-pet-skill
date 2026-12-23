@@ -492,6 +492,7 @@ class Look {
     this.pencil = false;
     this.band = "";
     this.quarter = 0;
+    this.spin = 0.0;
     this.costume = null;
     this.hat = 0;
     this.bareheaded = false;
@@ -550,6 +551,9 @@ function compose(pose, look, tail, breath = 0, flip = false) {
   }
   if (mod(look.quarter, 4) !== 0) {
     _tumble(c, mod(look.quarter, 4), 15 + nearest(pose.lift));
+  }
+  if (look.spin > 0.0) {
+    _spin(c, look.spin, 16 + nearest(pose.lift));
   }
   _drawProps(c, look, 2);
   for (const [x, y, letter] of look.bits) {
@@ -1015,6 +1019,22 @@ function _tumble(c, quarter, middle) {
   }
 }
 
+// Turns the whole picture forwards, by any angle, about a point ``middle`` cells up.
+function _spin(c, degrees, middle) {
+  let row;
+  const before = c.cells.map((row) => [...row]);
+  const [across, down] = [Math.cos(radians(degrees)), Math.sin(radians(degrees))];
+  for (let y = -ROWS; y < 0; y += 1) {
+    for (let x = Math.floor(-COLUMNS / 2); x < Math.floor(COLUMNS / 2); x += 1) {
+      const [dx, dy] = [x + 0.5, y + 0.5 + middle];
+      const column = nearest(dx * across + dy * down - 0.5) + Math.floor(COLUMNS / 2);
+      row = nearest(dy * across - dx * down - 0.5) - middle + ROWS;
+      const inside = (0 <= row && row < ROWS) && (0 <= column && column < COLUMNS);
+      c.cells[y + ROWS][x + Math.floor(COLUMNS / 2)] = inside ? before[row][column] : ".";
+    }
+  }
+}
+
 // A mirror ball's spots, wandering over the latex.
 function _drawLights(c, t) {
   for (let i = 0; i < 9; i += 1) {
@@ -1113,7 +1133,7 @@ function footAt(phase, stride, height) {
   const v = (u - 0.5) * 2.0;
   return [stride * (2.0 * v - 1.0), height * Math.sin(Math.PI * v)];
 }
-return { COLUMNS, ROWS, FRAME_S, PALETTE, SPARKLE, ANGRY, RIM, nearest, EARS, SKULL, FACE, MOUTHS, EYES, SHADES, TORSO, ZIP, BOXERS, CLOTH, BALL, HEAD_ROWS, TAIL_BONES, TAIL_STEP, Canvas, _along, STAND, Look, compose, _drawBody, _drawTail, _drawArm, _drawLeg, _drawTorso, _drawCloth, _drawHat, _drawBubble, _drawCollar, _drawHead, _drawBall, _drawProps, _drawTool, _drawBand, _drawCape, _drawLog, _drawGhost, _drawBalloon, _drawBox, _tumble, _drawLights, _drawRim, _drawSmoke, _disc, _sparkle, tailShape, between, wander, pick, footAt };
+return { COLUMNS, ROWS, FRAME_S, PALETTE, SPARKLE, ANGRY, RIM, nearest, EARS, SKULL, FACE, MOUTHS, EYES, SHADES, TORSO, ZIP, BOXERS, CLOTH, BALL, HEAD_ROWS, TAIL_BONES, TAIL_STEP, Canvas, _along, STAND, Look, compose, _drawBody, _drawTail, _drawArm, _drawLeg, _drawTorso, _drawCloth, _drawHat, _drawBubble, _drawCollar, _drawHead, _drawBall, _drawProps, _drawTool, _drawBand, _drawCape, _drawLog, _drawGhost, _drawBalloon, _drawBox, _tumble, _spin, _drawLights, _drawRim, _drawSmoke, _disc, _sparkle, tailShape, between, wander, pick, footAt };
 })();
 const acts = (() => {
 // Generated from ../../python/desktop_pet/amir/acts.py by scripts/rig_to_js.py: edit that.
@@ -2407,6 +2427,10 @@ const { HANG_FROM, HANG_UNTIL, MUG_PUSHES, mugAt } = acts;
 const { FRAME_S, Look, STAND, TAIL_BONES, between, compose, footAt, nearest, pick, tailShape, wander } = stage;
 const { Stunts } = stunts;
 
+const SPIN_MIN_S = 0.45;
+// A shorter fall has no time for a turn: he only gets his feet under him.
+const SPIN_ROOM = 14.0;
+// How far up the picture he is drawn while he turns, so that nothing of him leaves it.
 
 // The puppet's state between frames. `step` it once per `Pet.step`; `rows` is what to draw.
 class Rig extends Stunts {
@@ -2809,7 +2833,40 @@ class Rig extends Stunts {
     return this._pose({ turn: 1.0, hip: 1.8, bx: -1.0 + wiggle, lean: 2.0, hx: 2.0, hy: 2.0, ax: 4.0, ay: 3.0, fx: 5.0, fy: 3.0, lx: -6.0, rx: 2.0, ta: 2.0, tc: 0.0, tt: 24.0, tw: 16.0 });
   }
 
+  // A cat lands on its feet: over onto its back, legs in the air, then round again and
+  // down with all four of them reaching for the ground.
+  _thrown(pet) {
+    let lift, kick;
+    const [look, u] = [this.look, pet.fall];
+    this.pace = 24.0;
+    look.eyes = "wide";
+    [lift, kick] = [0.0, 0.0];
+    if (pet.fallS >= SPIN_MIN_S) {
+      look.spin = 180.0 * between(u, 0.05, 0.38) + 180.0 * between(u, 0.48, 0.86);
+      if (look.spin >= 360.0) {
+        look.spin = 0.0;
+      }
+      lift = SPIN_ROOM * (between(u, 0.0, 0.05) - between(u, 0.6, 0.95));
+      if (u < 0.6) {
+        look.mouth = "o";
+        kick = 2.0 * Math.sin(this.clock * 26.0);
+      }
+    }
+    return this._pose({ turn: 1.0, hip: 7.0, bx: -5.0, lean: 9.0, hx: 3.0, hy: -2.0, ax: 1.0 + kick, ay: 11.0, fx: 2.0 - kick, fy: 11.0, lx: -13.0 - kick, rx: -4.0 + kick, lift: lift, ta: 60.0, tc: 10.0, tw: 14.0 });
+  }
+
+  // Down: knees and elbows take it, and he comes up again.
+  _onAllFours(pet) {
+    const dip = between(pet.paws, 0.4, 0.7);
+    this.pace = 34.0;
+    this.look.eyes = dip > 0.5 ? "half" : "open";
+    return this._pose({ turn: 1.0, hip: 7.0 - 3.0 * dip, bx: -5.0, lean: 9.0, hx: 3.0, hy: -2.0 + 2.0 * dip, ax: 1.0, ay: 11.0 - 3.0 * dip, fx: 2.0, fy: 11.0 - 3.0 * dip, lx: -13.0, rx: -4.0, ta: 45.0, tc: 8.0, tw: 10.0 });
+  }
+
   _airborne(pet) {
+    if (pet.fall !== null) {
+      return this._thrown(pet);
+    }
     const [look, vy] = [this.look, pet.vy];
     this.pace = 22.0;
     this._gaze(pet);
@@ -2834,6 +2891,9 @@ class Rig extends Stunts {
   }
 
   _landed(pet) {
+    if (pet.paws > 0.0) {
+      return this._onAllFours(pet);
+    }
     const look = this.look;
     this.pace = 38.0;
     this._gaze(pet);
@@ -2884,7 +2944,7 @@ class Rig extends Stunts {
     look.mouth = u > 0.7 ? "nap" : "smile";
     const rise = Math.sin(this.clock * 1.3 - 0.6) > 0.0;
     this.pace = 12.0;
-    return this._pose({ hy: -5.0 * (1.0 - between(u, 0.4, 0.9)) - (rise && u >= 1.0 ? 1.0 : 0.0) });
+    return this._pose({ hy: -5.0 * (1.0 - between(u, 0.6, 0.95)) - (rise && u >= 1.0 ? 1.0 : 0.0) });
   }
 
   _actYawn(pet, t) {
@@ -3137,7 +3197,7 @@ class Rig extends Stunts {
     return pose;
   }
 }
-return { Rig };
+return { SPIN_MIN_S, SPIN_ROOM, Rig };
 })();
 const pet_core = (() => {
 // The desktop pet's core -- physics, behaviour and pixel art -- ported line for line from
@@ -3184,6 +3244,7 @@ const ERRANDS = Object.freeze({ mug: 40.0, hang: 14.0 });
 const EDGE_ROOM = 48.0;
 const DIZZY_SPEED = 1500.0;
 const DIZZY_S = 1.8;
+const PAWS_S = 0.7; // how long a puppet stays on all fours after a throw; it is never dizzy
 const PURR_AFTER = 0.5;
 const LOOK_CHANCE = 0.1;
 const STALK_SPEED = 22.0;
@@ -3240,7 +3301,7 @@ class Pet {
       particles: [], skin, nextBlink: 3.0, cursor: [0.0, 0.0], cursorStill: 0.0, cursorSpeed: 0.0,
       cursorVelocity: [0.0, 0.0], act: null, actTime: 0.0, actBeat: 0.0, lastAct: null, thinking: false,
       acts: { ...acts }, gaze: null, gazeLeft: 0.0, away: 0.0, target: null, ear: 0.0, nextEar: 5.0,
-      dizzy: 0.0, vyAtLanding: 0.0, petting: 0.0, purrBeat: 0.0, speech: null, speechLeft: 0.0, pokes: [],
+      dizzy: 0.0, vyAtLanding: 0.0, fall: null, fallS: 0.0, paws: 0.0, petting: 0.0, purrBeat: 0.0, speech: null, speechLeft: 0.0, pokes: [],
       errand: null, edge: null, bounds: null, puppet: null,
     });
   }
@@ -3345,6 +3406,8 @@ class Pet {
       if (this.speechLeft === 0.0) this.speech = null;
     }
     if (this.dizzy > 0.0) this.dizzy = Math.max(0.0, this.dizzy - dt);
+    this.paws = Math.max(0.0, this.paws - dt);
+    if (this.mood !== Mood.AIR) this.fall = null;
     if (this.mood !== Mood.ACT) this.act = null;
     if (this.mood !== Mood.WALK || this.emotion !== null) this.errand = null;
     this.bounds = bounds;
@@ -3376,6 +3439,10 @@ class Pet {
     this.mood = Mood.AIR;
     this.pouncing = false;
     this.aimY = null;
+    if (this.skin.rig !== null) {
+      [this.fall, this.fallS, this.paws] = [0.0, 0.0, 0.0];
+      if (Math.abs(this.vx) > 30.0) this.facing = this.vx > 0.0 ? 1 : -1;
+    }
   }
 
   cheer() {
@@ -3918,6 +3985,11 @@ class Pet {
       this.catchCursor();
       return;
     }
+    if (this.fall !== null) {
+      const left = this.timeToLand(ledges);
+      if (this.fallS === 0.0) this.fallS = left;
+      if (this.fallS > 0.0) this.fall = Math.max(this.fall, Math.min(1.0, 1.0 - left / this.fallS));
+    }
     if (this.vy <= 0.0) return;
     const landing = ledges.filter((ledge) => before <= ledge.y + 0.5 && this.y >= ledge.y && ledge.holds(this.x)
       && (this.aimY === null || ledge.y >= this.aimY - 1.0));
@@ -3934,11 +4006,26 @@ class Pet {
       this.aimY = null;
       this.mood = Mood.LAND;
       this.timer = 0.25;
-      if (hard) {
+      if (this.fall !== null) {
+        this.fall = null;
+        this.paws = this.timer = PAWS_S;
+      } else if (hard) {
         this.dizzy = DIZZY_S;
         this.timer = DIZZY_S;
       }
     }
+  }
+
+  // Seconds until it comes down on something, as it is flying now; 0 with nothing below.
+  timeToLand(ledges) {
+    let best = 0.0;
+    for (const ledge of ledges) {
+      if (ledge.y < this.y) continue;
+      const t = (Math.sqrt(this.vy * this.vy + 2.0 * GRAVITY * (ledge.y - this.y)) - this.vy) / GRAVITY;
+      // The floor holds it wherever it comes down: the walls send it back.
+      if ((ledge.key === null || ledge.holds(this.x + this.vx * t)) && (best === 0.0 || t < best)) best = t;
+    }
+    return best;
   }
 
   held(dt) { this.walkPhase += dt * 16.0; }

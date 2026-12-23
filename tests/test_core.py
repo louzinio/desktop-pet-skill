@@ -153,8 +153,9 @@ def test_clicks_now_and_then_never_annoy_it():
     assert pet.speech is None
 
 
-def test_thrown_hard_it_lands_seeing_stars():
+def test_thrown_hard_the_drawn_one_lands_seeing_stars():
     pet = _standing()
+    pet.skin = CAT
     pet.throw(0.0, 0.0)
     pet.y, pet.vy = 690.0, 2000.0
     pet.step(1 / 60, [FLOOR], (-5000.0, -5000.0), BOUNDS)

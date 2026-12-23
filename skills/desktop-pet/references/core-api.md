@@ -132,8 +132,10 @@ his suit over pink heart boxers, and the OG a pink thong. Latex V2 has 38 more o
 `chop`), tricks (`flip`, `skate`, `surf`, `juggle`, `pogo`...), and one for most costumes (`moon`,
 `pancake`, `zap`, `potion`...), which any of him can be asked to `perform`. `mug` and `hang` need a free
 edge and send him walking to one first; `perform` returns False when there is none.
- Stroke it with the cursor and it purrs (`pet.purring`); throw it hard and it lands
-seeing stars (`pet.dizzy`).
+ Stroke it with the cursor and it purrs (`pet.purring`). Throw Latex V2 and he
+falls like a cat: over onto his back, round again in the air, and down on all fours (`pet.fall` is how
+far through the fall he is, `pet.paws` how long he stays down). The OG, thrown hard, lands seeing
+stars (`pet.dizzy`).
 
 ## Input: grabbing, dragging, throwing
 

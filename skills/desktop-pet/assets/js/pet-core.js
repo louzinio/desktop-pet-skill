@@ -44,6 +44,7 @@ export const ERRANDS = Object.freeze({ mug: 40.0, hang: 14.0 });
 export const EDGE_ROOM = 48.0;
 export const DIZZY_SPEED = 1500.0;
 export const DIZZY_S = 1.8;
+const PAWS_S = 0.7; // how long a puppet stays on all fours after a throw; it is never dizzy
 export const PURR_AFTER = 0.5;
 export const LOOK_CHANCE = 0.1;
 export const STALK_SPEED = 22.0;
@@ -100,7 +101,7 @@ export class Pet {
       particles: [], skin, nextBlink: 3.0, cursor: [0.0, 0.0], cursorStill: 0.0, cursorSpeed: 0.0,
       cursorVelocity: [0.0, 0.0], act: null, actTime: 0.0, actBeat: 0.0, lastAct: null, thinking: false,
       acts: { ...acts }, gaze: null, gazeLeft: 0.0, away: 0.0, target: null, ear: 0.0, nextEar: 5.0,
-      dizzy: 0.0, vyAtLanding: 0.0, petting: 0.0, purrBeat: 0.0, speech: null, speechLeft: 0.0, pokes: [],
+      dizzy: 0.0, vyAtLanding: 0.0, fall: null, fallS: 0.0, paws: 0.0, petting: 0.0, purrBeat: 0.0, speech: null, speechLeft: 0.0, pokes: [],
       errand: null, edge: null, bounds: null, puppet: null,
     });
   }
@@ -205,6 +206,8 @@ export class Pet {
       if (this.speechLeft === 0.0) this.speech = null;
     }
     if (this.dizzy > 0.0) this.dizzy = Math.max(0.0, this.dizzy - dt);
+    this.paws = Math.max(0.0, this.paws - dt);
+    if (this.mood !== Mood.AIR) this.fall = null;
     if (this.mood !== Mood.ACT) this.act = null;
     if (this.mood !== Mood.WALK || this.emotion !== null) this.errand = null;
     this.bounds = bounds;
@@ -236,6 +239,10 @@ export class Pet {
     this.mood = Mood.AIR;
     this.pouncing = false;
     this.aimY = null;
+    if (this.skin.rig !== null) {
+      [this.fall, this.fallS, this.paws] = [0.0, 0.0, 0.0];
+      if (Math.abs(this.vx) > 30.0) this.facing = this.vx > 0.0 ? 1 : -1;
+    }
   }
 
   cheer() {
@@ -778,6 +785,11 @@ export class Pet {
       this.catchCursor();
       return;
     }
+    if (this.fall !== null) {
+      const left = this.timeToLand(ledges);
+      if (this.fallS === 0.0) this.fallS = left;
+      if (this.fallS > 0.0) this.fall = Math.max(this.fall, Math.min(1.0, 1.0 - left / this.fallS));
+    }
     if (this.vy <= 0.0) return;
     const landing = ledges.filter((ledge) => before <= ledge.y + 0.5 && this.y >= ledge.y && ledge.holds(this.x)
       && (this.aimY === null || ledge.y >= this.aimY - 1.0));
@@ -794,11 +806,26 @@ export class Pet {
       this.aimY = null;
       this.mood = Mood.LAND;
       this.timer = 0.25;
-      if (hard) {
+      if (this.fall !== null) {
+        this.fall = null;
+        this.paws = this.timer = PAWS_S;
+      } else if (hard) {
         this.dizzy = DIZZY_S;
         this.timer = DIZZY_S;
       }
     }
+  }
+
+  // Seconds until it comes down on something, as it is flying now; 0 with nothing below.
+  timeToLand(ledges) {
+    let best = 0.0;
+    for (const ledge of ledges) {
+      if (ledge.y < this.y) continue;
+      const t = (Math.sqrt(this.vy * this.vy + 2.0 * GRAVITY * (ledge.y - this.y)) - this.vy) / GRAVITY;
+      // The floor holds it wherever it comes down: the walls send it back.
+      if ((ledge.key === null || ledge.holds(this.x + this.vx * t)) && (best === 0.0 || t < best)) best = t;
+    }
+    return best;
   }
 
   held(dt) { this.walkPhase += dt * 16.0; }

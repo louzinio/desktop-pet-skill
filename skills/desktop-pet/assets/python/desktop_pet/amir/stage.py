@@ -240,6 +240,7 @@ class Look:
         self.pencil = False
         self.band = ""
         self.quarter = 0
+        self.spin = 0.0
         self.costume: Costume | None = None
         self.hat = 0
         self.bareheaded = False
@@ -291,6 +292,8 @@ def compose(pose: dict[str, float], look: Look, tail: list[float], breath: int =
         _draw_body(c, pose, look, tail)
     if look.quarter % 4 != 0:
         _tumble(c, look.quarter % 4, 15 + nearest(pose["lift"]))
+    if look.spin > 0.0:
+        _spin(c, look.spin, 16 + nearest(pose["lift"]))
     _draw_props(c, look, 2)
     for x, y, letter in look.bits:
         c.put(nearest(x), nearest(y), letter)
@@ -662,6 +665,19 @@ def _tumble(c: Canvas, quarter: int, middle: int) -> None:
             for _ in range(quarter):
                 dx, dy = -dy, dx
             column, row = dx + COLUMNS // 2, dy - middle + ROWS
+            inside = 0 <= row < ROWS and 0 <= column < COLUMNS
+            c.cells[y + ROWS][x + COLUMNS // 2] = before[row][column] if inside else "."
+
+
+def _spin(c: Canvas, degrees: float, middle: int) -> None:
+    """Turns the whole picture forwards, by any angle, about a point ``middle`` cells up."""
+    before = [list(row) for row in c.cells]
+    across, down = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    for y in range(-ROWS, 0):
+        for x in range(-COLUMNS // 2, COLUMNS // 2):
+            dx, dy = x + 0.5, y + 0.5 + middle
+            column = nearest(dx * across + dy * down - 0.5) + COLUMNS // 2
+            row = nearest(dy * across - dx * down - 0.5) - middle + ROWS
             inside = 0 <= row < ROWS and 0 <= column < COLUMNS
             c.cells[y + ROWS][x + COLUMNS // 2] = before[row][column] if inside else "."
 

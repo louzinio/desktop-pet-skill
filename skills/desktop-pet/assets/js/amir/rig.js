@@ -7,6 +7,10 @@ import { HANG_FROM, HANG_UNTIL, MUG_PUSHES, mugAt } from "./acts.js";
 import { FRAME_S, Look, STAND, TAIL_BONES, between, compose, footAt, nearest, pick, tailShape, wander } from "./stage.js";
 import { Stunts } from "./stunts.js";
 
+export const SPIN_MIN_S = 0.45;
+// A shorter fall has no time for a turn: he only gets his feet under him.
+export const SPIN_ROOM = 14.0;
+// How far up the picture he is drawn while he turns, so that nothing of him leaves it.
 
 // The puppet's state between frames. `step` it once per `Pet.step`; `rows` is what to draw.
 export class Rig extends Stunts {
@@ -409,7 +413,40 @@ export class Rig extends Stunts {
     return this._pose({ turn: 1.0, hip: 1.8, bx: -1.0 + wiggle, lean: 2.0, hx: 2.0, hy: 2.0, ax: 4.0, ay: 3.0, fx: 5.0, fy: 3.0, lx: -6.0, rx: 2.0, ta: 2.0, tc: 0.0, tt: 24.0, tw: 16.0 });
   }
 
+  // A cat lands on its feet: over onto its back, legs in the air, then round again and
+  // down with all four of them reaching for the ground.
+  _thrown(pet) {
+    let lift, kick;
+    const [look, u] = [this.look, pet.fall];
+    this.pace = 24.0;
+    look.eyes = "wide";
+    [lift, kick] = [0.0, 0.0];
+    if (pet.fallS >= SPIN_MIN_S) {
+      look.spin = 180.0 * between(u, 0.05, 0.38) + 180.0 * between(u, 0.48, 0.86);
+      if (look.spin >= 360.0) {
+        look.spin = 0.0;
+      }
+      lift = SPIN_ROOM * (between(u, 0.0, 0.05) - between(u, 0.6, 0.95));
+      if (u < 0.6) {
+        look.mouth = "o";
+        kick = 2.0 * Math.sin(this.clock * 26.0);
+      }
+    }
+    return this._pose({ turn: 1.0, hip: 7.0, bx: -5.0, lean: 9.0, hx: 3.0, hy: -2.0, ax: 1.0 + kick, ay: 11.0, fx: 2.0 - kick, fy: 11.0, lx: -13.0 - kick, rx: -4.0 + kick, lift: lift, ta: 60.0, tc: 10.0, tw: 14.0 });
+  }
+
+  // Down: knees and elbows take it, and he comes up again.
+  _onAllFours(pet) {
+    const dip = between(pet.paws, 0.4, 0.7);
+    this.pace = 34.0;
+    this.look.eyes = dip > 0.5 ? "half" : "open";
+    return this._pose({ turn: 1.0, hip: 7.0 - 3.0 * dip, bx: -5.0, lean: 9.0, hx: 3.0, hy: -2.0 + 2.0 * dip, ax: 1.0, ay: 11.0 - 3.0 * dip, fx: 2.0, fy: 11.0 - 3.0 * dip, lx: -13.0, rx: -4.0, ta: 45.0, tc: 8.0, tw: 10.0 });
+  }
+
   _airborne(pet) {
+    if (pet.fall !== null) {
+      return this._thrown(pet);
+    }
     const [look, vy] = [this.look, pet.vy];
     this.pace = 22.0;
     this._gaze(pet);
@@ -434,6 +471,9 @@ export class Rig extends Stunts {
   }
 
   _landed(pet) {
+    if (pet.paws > 0.0) {
+      return this._onAllFours(pet);
+    }
     const look = this.look;
     this.pace = 38.0;
     this._gaze(pet);
@@ -484,7 +524,7 @@ export class Rig extends Stunts {
     look.mouth = u > 0.7 ? "nap" : "smile";
     const rise = Math.sin(this.clock * 1.3 - 0.6) > 0.0;
     this.pace = 12.0;
-    return this._pose({ hy: -5.0 * (1.0 - between(u, 0.4, 0.9)) - (rise && u >= 1.0 ? 1.0 : 0.0) });
+    return this._pose({ hy: -5.0 * (1.0 - between(u, 0.6, 0.95)) - (rise && u >= 1.0 ? 1.0 : 0.0) });
   }
 
   _actYawn(pet, t) {

@@ -219,3 +219,59 @@ def test_interrupted_while_hanging_he_leaves_from_where_he_is(interrupt):
         pet.throw(0.0, 0.0)
     step(pet, 240)
     assert pet.ledge is not None
+
+
+@pytest.mark.parametrize("vx, vy", [(0.0, 0.0), (500.0, -300.0), (-2600.0, -1200.0), (300.0, 2600.0)])
+def test_thrown_he_turns_onto_his_back_and_lands_on_all_fours(vx, vy):
+    pet = standing(x=650.0)
+    pet.grab()
+    pet.drag_to(650.0, 150.0)
+    step(pet, 20, ledges=[FLOOR])
+    pet.throw(vx, vy)
+    spins = []
+    while pet.mood is not Mood.LAND:
+        step(pet, ledges=[FLOOR])
+        if pet.mood is Mood.AIR:
+            spins.append(pet.rig.look.spin)
+        assert len(spins) < 600
+    turning = [spin for spin in spins if spin > 0.0]
+    if vy < 2600.0:
+        assert turning == sorted(turning) and any(170.0 < spin < 190.0 for spin in turning)
+    else:
+        assert not turning, "down before there is time for a turn"
+    assert spins[-1] == 0.0, "still turning as he came down"
+    assert pet.y == FLOOR.y and pet.dizzy == 0.0 and pet.paws > 0.0
+    step(pet, 12, ledges=[FLOOR])
+    ground = [c for c, letter in enumerate(frame(pet)[-1]) if letter != "."]
+    feet = [c for i, c in enumerate(ground) if i == 0 or c - ground[i - 1] > 1]
+    assert len(feet) >= 4, "not on all fours"
+    step(pet, 60, ledges=[FLOOR])
+    assert pet.paws == 0.0 and pet.fall is None and pet.mood is not Mood.LAND
+
+
+@pytest.mark.parametrize("skin", [AMIR, *COSTUMES], ids=lambda skin: skin.key)
+def test_nothing_of_him_leaves_the_picture_while_he_turns(skin):
+    pet = standing(skin)
+    step(pet, 60)
+    pet.grab()
+    pet.drag_to(650.0, 100.0)
+    step(pet, 20, ledges=[FLOOR])
+    pet.throw(200.0, 0.0)
+    while pet.mood is not Mood.LAND:
+        step(pet, ledges=[FLOOR])
+        rows = frame(pet)
+        if 20.0 < pet.rig.look.spin < 340.0:
+            assert set(rows[0] + rows[-1]) == {"."}, pet.rig.look.spin
+            assert all(row[0] == row[-1] == "." for row in rows), pet.rig.look.spin
+
+
+def test_caught_in_the_middle_of_a_fall_he_hangs_the_right_way_up():
+    pet = standing()
+    pet.grab()
+    pet.drag_to(650.0, 100.0)
+    pet.throw(0.0, 0.0)
+    while pet.rig.look.spin < 170.0:
+        step(pet, ledges=[FLOOR])
+    pet.grab()
+    step(pet, 2)
+    assert pet.fall is None and pet.rig.look.spin == 0.0

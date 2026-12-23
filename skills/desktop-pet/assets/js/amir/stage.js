@@ -285,6 +285,7 @@ export class Look {
     this.pencil = false;
     this.band = "";
     this.quarter = 0;
+    this.spin = 0.0;
     this.costume = null;
     this.hat = 0;
     this.bareheaded = false;
@@ -343,6 +344,9 @@ export function compose(pose, look, tail, breath = 0, flip = false) {
   }
   if (mod(look.quarter, 4) !== 0) {
     _tumble(c, mod(look.quarter, 4), 15 + nearest(pose.lift));
+  }
+  if (look.spin > 0.0) {
+    _spin(c, look.spin, 16 + nearest(pose.lift));
   }
   _drawProps(c, look, 2);
   for (const [x, y, letter] of look.bits) {
@@ -802,6 +806,22 @@ export function _tumble(c, quarter, middle) {
         [dx, dy] = [-dy, dx];
       }
       [column, row] = [dx + Math.floor(COLUMNS / 2), dy - middle + ROWS];
+      const inside = (0 <= row && row < ROWS) && (0 <= column && column < COLUMNS);
+      c.cells[y + ROWS][x + Math.floor(COLUMNS / 2)] = inside ? before[row][column] : ".";
+    }
+  }
+}
+
+// Turns the whole picture forwards, by any angle, about a point ``middle`` cells up.
+export function _spin(c, degrees, middle) {
+  let row;
+  const before = c.cells.map((row) => [...row]);
+  const [across, down] = [Math.cos(radians(degrees)), Math.sin(radians(degrees))];
+  for (let y = -ROWS; y < 0; y += 1) {
+    for (let x = Math.floor(-COLUMNS / 2); x < Math.floor(COLUMNS / 2); x += 1) {
+      const [dx, dy] = [x + 0.5, y + 0.5 + middle];
+      const column = nearest(dx * across + dy * down - 0.5) + Math.floor(COLUMNS / 2);
+      row = nearest(dy * across - dx * down - 0.5) - middle + ROWS;
       const inside = (0 <= row && row < ROWS) && (0 <= column && column < COLUMNS);
       c.cells[y + ROWS][x + Math.floor(COLUMNS / 2)] = inside ? before[row][column] : ".";
     }
