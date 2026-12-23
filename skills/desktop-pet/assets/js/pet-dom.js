@@ -404,6 +404,7 @@ export function attachPet({
     canvas,
     hit,
     setSkin,
+    setDark(on) { dark = on; }, // for an app with a dark theme of its own
     stop() {
       cancelAnimationFrame(frameId);
       closeMenu?.();

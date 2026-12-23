@@ -14,6 +14,8 @@ wood.
 
 Fourteen costumes, all over the cat suit: right-click him to change.
 
+To play with all of it, open [`examples/web/playground.html`](examples/web/playground.html) in a browser.
+
 ![Everyone in the wardrobe](docs/skins.png)
 
 **Latex V2** is the main one. **Latex OG**, second above, is the original from
