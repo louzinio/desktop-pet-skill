@@ -34,7 +34,8 @@ jobs:
           python-version: "3.12"
       - name: Qt's system libraries
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
-      - run: pip install pytest PySide6 PyQt6 PyQt5 playwright
+      # PyQt5 5.15.12 crashes making any QApplication on Linux, in Qt itself.
+      - run: pip install pytest PySide6 PyQt6 "PyQt5<5.15.12" playwright
       - run: python -m playwright install --with-deps chromium
       - name: Qt adapter on PySide6
         run: DESKTOP_PET_QT=PySide6 pytest -q tests/test_qt.py
