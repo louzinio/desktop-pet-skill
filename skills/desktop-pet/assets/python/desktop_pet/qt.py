@@ -18,7 +18,20 @@ import os
 import random
 from collections.abc import Callable, Iterable
 
-from .core import GNSS_ACTS, PIXEL, PROPS, SKINS, ActView, Bounds, Ledge, Pet, act_view, frame, skin_named
+from .core import (
+    GNSS_ACTS,
+    PROPS,
+    SKINS,
+    ActView,
+    Bounds,
+    Ledge,
+    Pet,
+    act_view,
+    cells,
+    frame,
+    runs,
+    skin_named,
+)
 
 _BINDING = os.environ.get("DESKTOP_PET_QT", "")
 
@@ -120,35 +133,27 @@ _BUBBLE_EDGE = "#16161C"
 def paint_pet(painter, pet: Pet, width: float = WIDTH, feet: float = FEET, dark: bool = False) -> None:
     """Draws the pet, its act and its particles, feet at (width / 2, feet) in painter coordinates."""
     colours = {cell: QColor(value) for cell, value in pet.skin.palette.items()}
-    rows = frame(pet)
-    squash = pet.squash + pet.breathing
-    across = PIXEL * (1.0 + squash)
-    down = PIXEL * (1.0 - squash)
-    left = width / 2 - len(rows[0]) * across / 2
-    top = feet - len(rows) * down
+    left, top, across, down = cells(pet, width / 2, feet)
+    bleed = 0.0 if pet.skin.rig is not None else 0.5  # squashed cells overlap, to leave no hairlines
     view = act_view(pet)
-    colour_at = {
-        (r, c + view.shift.get(r, 0)): colours[cell]
-        for r, row in enumerate(rows) for c, cell in enumerate(row) if cell in colours
-    }
+    strips = [(r, c + view.shift.get(r, 0), n, colours[cell]) for r, c, n, cell in runs(frame(pet)) if cell in colours]
 
-    def cell(r: int, c: int):
-        return QRectF(left + c * across, top + r * down, across + 0.5, down + 0.5)
+    def strip(r: int, c: int, columns: int, rows: int = 1):
+        return QRectF(left + c * across, top + r * down, columns * across + bleed, rows * down + bleed)
 
     outline = pet.skin.outline and dark
     if view.ghost is not None:
         painter.setOpacity(0.4 if outline else 0.3)
-        for (r, c), colour in colour_at.items():
-            painter.fillRect(QRectF(left + c * across + view.ghost, top + r * down, across, down),
+        for r, c, n, colour in strips:
+            painter.fillRect(QRectF(left + c * across + view.ghost, top + r * down, n * across, down),
                              QColor(_OUTLINE) if outline else colour)
         painter.setOpacity(1.0)
     if outline:
-        for r, c in colour_at:
-            for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                if (r + dr, c + dc) not in colour_at:
-                    painter.fillRect(cell(r + dr, c + dc), QColor(_OUTLINE))
-    for (r, c), colour in colour_at.items():
-        painter.fillRect(cell(r, c), colour)
+        for r, c, n, _colour in strips:
+            painter.fillRect(strip(r, c - 1, n + 2), QColor(_OUTLINE))
+            painter.fillRect(strip(r - 1, c, n, 3), QColor(_OUTLINE))
+    for r, c, n, colour in strips:
+        painter.fillRect(strip(r, c, n), colour)
     _paint_act(painter, pet, view, width, feet)
     _paint_particles(painter, pet, width, feet)
 
@@ -441,7 +446,10 @@ class _Base(QWidget):
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
-        painter.translate(*self._paint_origin())
+        x, y = self._paint_origin()
+        if self.pet.skin.rig is not None:  # whole cells on whole pixels
+            x, y = math.floor(x + 0.5), math.floor(y + 0.5)
+        painter.translate(x, y)
         paint_pet(painter, self.pet, WIDTH, FEET, self._dark_now())
         painter.end()
 
@@ -453,7 +461,7 @@ class WindowPet(_Base):
     which pick it up. Coordinates are the host window's own.
     """
 
-    def __init__(self, host, skin: str = "clawd", acts: dict | str | None = None, dark: bool | None = None,
+    def __init__(self, host, skin: str = "amir", acts: dict | str | None = None, dark: bool | None = None,
                  perches: Iterable[type] | Callable | None = None,
                  on_skin: Callable[[str], None] | None = None) -> None:
         super().__init__(host, host, None, skin, acts, dark, perches, on_skin)
@@ -546,7 +554,7 @@ class DesktopPet(_Base):
     WindowPet -- the compositor ignores the moves and the pet would sit in one place.
     """
 
-    def __init__(self, host, skin: str = "clawd", acts: dict | str | None = None, dark: bool | None = None,
+    def __init__(self, host, skin: str = "amir", acts: dict | str | None = None, dark: bool | None = None,
                  perches: Iterable[type] | Callable | None = None,
                  on_skin: Callable[[str], None] | None = None) -> None:
         flags = (_enum("WindowType", "Tool") | _enum("WindowType", "FramelessWindowHint")

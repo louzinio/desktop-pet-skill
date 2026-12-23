@@ -17,8 +17,19 @@ function state(pet, step) {
     view: [view.props.length, view.labels.map((label) => label[0]), view.ghost, view.bars, view.dots],
     speech: pet.speech, dizzy: pet.dizzy, petting: pet.petting,
   };
-  if (step % 10 === 0) out.frame = frame(pet);
+  if (step % 10 === 0) {
+    const rows = frame(pet);
+    if (pet.skin.rig === null || step % 800 === 0) out.frame = rows;
+    else out.ink = ink(rows);
+  }
   return out;
+}
+
+// A number that changes when any cell does: a big picture is recorded by its fingerprint.
+function ink(rows) {
+  let total = 0;
+  for (const letter of rows.join("")) total = (total * 31 + letter.charCodeAt(0)) % 1000003;
+  return total;
 }
 
 function close(want, got, path) {
@@ -55,14 +66,20 @@ for (const scenario of trace.scenarios) {
       acts: scenario.acts ? ACT_PACKS[scenario.acts] : {},
     });
     const bounds = new Bounds(...trace.bounds);
-    trace.inputs.forEach((given, step) => {
+    const every = scenario.every ?? 1;
+    (scenario.inputs ?? trace.inputs).forEach((given, step) => {
       for (const [name, ...args] of given.events) {
+        if (name === "wear") {
+          pet.skin = skinNamed(args[0]);
+          continue;
+        }
         const method = { drag_to: "dragTo" }[name] ?? name;
         pet[method](...args);
       }
       const ledges = trace.ledge_sets[given.ledges].map(([left, right, y, key]) => new Ledge(left, right, y, key));
       pet.step(given.dt, ledges, given.cursor, bounds);
-      const problem = close(scenario.states[step], state(pet, step), `${scenario.name} step ${step}`);
+      if (step % every !== 0) return;
+      const problem = close(scenario.states[step / every], state(pet, step), `${scenario.name} step ${step}`);
       assert.equal(problem, null, problem ?? "");
     });
   });

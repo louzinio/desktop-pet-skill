@@ -8,10 +8,11 @@
 // The pet is drawn on a small canvas that follows it; only a box the size of its body takes
 // the pointer, so the page underneath stays clickable everywhere else.
 
-import { ACT_PACKS, Bounds, Ledge, PIXEL, PROPS, Pet, actView, frame, skinNamed } from "./pet-core.js";
+import { ACT_PACKS, Bounds, Ledge, PROPS, Pet, actView, cells, frame, runs, skinNamed } from "./pet-core.js";
 
-const WIDTH = 120;
-const HEIGHT = 130;
+const WIDTH = 160;
+const HEIGHT = 200; // room below the feet for what falls off an edge
+const BOX = 120; // what it says, and the noise round it, stay this wide
 const FEET = 124;
 const MIN_PERCH = 56;
 const PERCH_REFRESH_MS = 500;
@@ -41,40 +42,29 @@ const DUST = "#D9B07A";
 const BUBBLE_EDGE = "#16161C";
 
 export function paintPet(ctx, pet, { width = WIDTH, feet = FEET, dark = false } = {}) {
-  const rows = frame(pet);
   const palette = pet.skin.palette;
-  const squash = pet.squash + pet.breathing;
-  const across = PIXEL * (1.0 + squash);
-  const down = PIXEL * (1.0 - squash);
-  const left = width / 2 - (rows[0].length * across) / 2;
-  const top = feet - rows.length * down;
+  const [left, top, across, down] = cells(pet, width / 2, feet);
+  const bleed = pet.skin.rig !== null ? 0 : 0.5; // squashed cells overlap, to leave no hairlines
   const view = actView(pet);
-  const colourAt = new Map();
-  rows.forEach((row, r) => [...row].forEach((cell, c) => {
-    if (cell in palette) colourAt.set(`${r},${c + (view.shift[r] ?? 0)}`, palette[cell]);
-  }));
+  const strips = runs(frame(pet)).filter(([, , , cell]) => cell in palette)
+    .map(([r, c, n, cell]) => [r, c + (view.shift[r] ?? 0), n, palette[cell]]);
   const fill = (x, y, w, h, colour) => { ctx.fillStyle = colour; ctx.fillRect(x, y, w, h); };
+  const strip = (r, c, n, rows, colour) => fill(left + c * across, top + r * down, n * across + bleed, rows * down + bleed, colour);
   const outline = pet.skin.outline && dark;
   if (view.ghost !== null) {
     ctx.globalAlpha = outline ? 0.4 : 0.3;
-    for (const [key, colour] of colourAt) {
-      const [r, c] = key.split(",").map(Number);
-      fill(left + c * across + view.ghost, top + r * down, across, down, outline ? OUTLINE : colour);
+    for (const [r, c, n, colour] of strips) {
+      fill(left + c * across + view.ghost, top + r * down, n * across, down, outline ? OUTLINE : colour);
     }
     ctx.globalAlpha = 1.0;
   }
   if (outline) {
-    for (const key of colourAt.keys()) {
-      const [r, c] = key.split(",").map(Number);
-      for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        if (!colourAt.has(`${r + dr},${c + dc}`)) fill(left + (c + dc) * across, top + (r + dr) * down, across + 0.5, down + 0.5, OUTLINE);
-      }
+    for (const [r, c, n] of strips) {
+      strip(r, c - 1, n + 2, 1, OUTLINE);
+      strip(r - 1, c, n, 3, OUTLINE);
     }
   }
-  for (const [key, colour] of colourAt) {
-    const [r, c] = key.split(",").map(Number);
-    fill(left + c * across, top + r * down, across + 0.5, down + 0.5, colour);
-  }
+  for (const [r, c, n, colour] of strips) strip(r, c, n, 1, colour);
   paintAct(ctx, pet, view, width, feet);
   paintParticles(ctx, pet, width, feet);
 }
@@ -118,7 +108,7 @@ function paintAct(ctx, pet, view, width, feet) {
     const next = (n) => { seed = (seed * 9301 + 49297) % 233280; return Math.floor((seed / 233280) * n); };
     for (let i = 0; i < 50; i++) {
       ctx.fillStyle = NOISE[next(NOISE.length)];
-      ctx.fillRect(next(width / 3) * 3, next((top + 20) / 3) * 3, 3, 3);
+      ctx.fillRect(centre - BOX / 2 + next(BOX / 3) * 3, next((top + 20) / 3) * 3, 3, 3);
     }
   }
   for (const [name, x, y, alpha] of view.props) {
@@ -200,7 +190,7 @@ function paintAct(ctx, pet, view, width, feet) {
 // A speech bubble over its head, wrapped to fit the pet's own box, its tail pointing down.
 function paintSpeech(ctx, text, width, top) {
   ctx.font = "bold 11px sans-serif";
-  const room = width - 16;
+  const room = Math.min(width, BOX) - 16;
   const lines = [];
   for (const word of text.split(" ")) {
     const line = lines.length ? `${lines[lines.length - 1]} ${word}` : word;
@@ -226,7 +216,7 @@ function paintSpeech(ctx, text, width, top) {
 }
 
 export function attachPet({
-  root = document.body, skin = "clawd", acts = null, perches = DEFAULT_PERCHES, dark = null, zIndex = 2147483000,
+  root = document.body, skin = "amir", acts = null, perches = DEFAULT_PERCHES, dark = null, zIndex = 2147483000,
   rng = undefined,
 } = {}) {
   const pet = new Pet(window.innerWidth / 2, -60, {

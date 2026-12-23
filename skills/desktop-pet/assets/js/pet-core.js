@@ -2,6 +2,13 @@
 // assets/python/desktop_pet/core.py. No DOM here: pet-dom.js is the browser adapter.
 // A seeded pet reproduces assets/reference_trace.json exactly; keep it that way when editing.
 
+import {
+  ACTS, COSTUME_ACTS, CUES, HANG_DROP, HANG_OUT, HANG_UNTIL, LOVES, ROLLS, mugAt,
+} from "./amir/acts.js";
+import { COSTUMES as WARDROBE } from "./amir/costumes.js";
+import { Rig } from "./amir/rig.js";
+import { ANGRY, PALETTE, between } from "./amir/stage.js";
+
 export const GRAVITY = 2200.0;
 export const WALK_SPEED = 70.0;
 export const MAX_JUMP_UP = 420.0;
@@ -32,6 +39,9 @@ export const POKES_TO_FUME = 5;
 export const POKE_WINDOW_S = 2.0;
 export const SPEECH_S = 3.5;
 export const EVERYDAY_CHANCE = 0.2;
+// Acts that need an edge with nothing beyond it, and how far from it they are done.
+export const ERRANDS = Object.freeze({ mug: 40.0, hang: 14.0 });
+export const EDGE_ROOM = 48.0;
 export const DIZZY_SPEED = 1500.0;
 export const DIZZY_S = 1.8;
 export const PURR_AFTER = 0.5;
@@ -82,7 +92,7 @@ export function ballistic([sx, sy], [tx, ty], lift) {
 }
 
 export class Pet {
-  constructor(x, y, { rng = new MathRandom(), skin = CLAWD, acts = {} } = {}) {
+  constructor(x, y, { rng = new MathRandom(), skin = AMIR, acts = {} } = {}) {
     Object.assign(this, {
       x, y, rng, vx: 0.0, vy: 0.0, mood: Mood.AIR, facing: 1, ledge: null, timer: 0.0, clock: 0.0,
       walkPhase: 0.0, squash: 0.0, blink: 0.0, pouncing: false, launch: [0.0, 0.0], aimY: null,
@@ -91,7 +101,16 @@ export class Pet {
       cursorVelocity: [0.0, 0.0], act: null, actTime: 0.0, actBeat: 0.0, lastAct: null, thinking: false,
       acts: { ...acts }, gaze: null, gazeLeft: 0.0, away: 0.0, target: null, ear: 0.0, nextEar: 5.0,
       dizzy: 0.0, vyAtLanding: 0.0, petting: 0.0, purrBeat: 0.0, speech: null, speechLeft: 0.0, pokes: [],
+      errand: null, edge: null, bounds: null, puppet: null,
     });
+  }
+
+  // The puppet that draws it, for a skin that has one.
+  get rig() {
+    if (this.skin.rig === null) return null;
+    if (this.puppet === null) this.puppet = new this.skin.rig();
+    this.puppet.wear(this.skin.costume);
+    return this.puppet;
   }
 
   get purring() {
@@ -187,6 +206,8 @@ export class Pet {
     }
     if (this.dizzy > 0.0) this.dizzy = Math.max(0.0, this.dizzy - dt);
     if (this.mood !== Mood.ACT) this.act = null;
+    if (this.mood !== Mood.WALK || this.emotion !== null) this.errand = null;
+    this.bounds = bounds;
     const handler = {
       [Mood.IDLE]: this.grounded, [Mood.WALK]: this.grounded, [Mood.SLEEP]: this.sleeping,
       [Mood.CROUCH]: this.crouching, [Mood.AIR]: this.flying, [Mood.LAND]: this.landing,
@@ -194,6 +215,7 @@ export class Pet {
     }[this.mood];
     handler.call(this, dt, ledges);
     this.keepInside(bounds, ledges);
+    this.rig?.step(dt, this);
   }
 
   grab() {
@@ -246,24 +268,80 @@ export class Pet {
   }
 
   perform(act) {
-    const known = Object.hasOwn(this.acts, act) || Object.hasOwn(REACTIONS, act) || Object.hasOwn(EVERYDAY_ACTS, act);
-    if (act === "oops" && !this.skin.back) return false;
+    const known = [this.acts, REACTIONS, EVERYDAY_ACTS, this.skin.acts].some((acts) => Object.hasOwn(acts, act));
+    if (act === "oops" && !this.skin.hasBack) return false;
     if (!known || this.ledge === null || ![Mood.IDLE, Mood.WALK, Mood.LAND].includes(this.mood)) return false;
+    if (Object.hasOwn(ERRANDS, act)) return this.setOut(act);
+    this.begin(act);
+    return true;
+  }
+
+  begin(act) {
     this.act = act; this.actTime = 0.0; this.actBeat = 0.0;
     this.mood = Mood.ACT;
     this.vx = 0.0;
     if (act === "wave") this.say("hi");
-    return true;
+  }
+
+  // Off to an edge to do `act` there -- if there is one with room beyond it.
+  setOut(act) {
+    for (const side of [this.facing, -this.facing]) {
+      const spot = this.spot(act, side);
+      if (spot === null) continue;
+      if (Math.abs(spot - this.x) < 3.0) {
+        this.x = spot; this.facing = side;
+        this.begin(act);
+      } else {
+        this.errand = [act, side];
+        this.mood = Mood.WALK;
+        this.facing = spot > this.x ? 1 : -1;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  spot(act, side) {
+    const { ledge, bounds } = this;
+    if (ledge === null || bounds === null) return null;
+    const edge = side > 0 ? ledge.right : ledge.left;
+    const spot = edge - side * ERRANDS[act];
+    const beyond = edge + side * EDGE_ROOM;
+    if (beyond < bounds.left || beyond > bounds.right) return null;
+    if (spot < ledge.left + EDGE_MARGIN || spot > ledge.right - EDGE_MARGIN) return null;
+    if (act === "hang" && ledge.y + HANG_DROP > bounds.bottom) return null;
+    return spot;
   }
 
   endAct() {
     this.act = null;
+    this.edge = null;
     this.mood = Mood.IDLE;
     this.timer = this.rng.uniform(0.8, 2.0);
   }
 
+  // The ground of a "hang": over the edge, down, and back up, wherever the edge goes.
+  holdOn(ledges) {
+    const ledge = Pet.refresh(this.ledge, ledges);
+    if (ledge === null) {
+      this.edge = null;
+      this.leave(0.0, 0.0);
+      return false;
+    }
+    this.ledge = ledge;
+    const t = this.actTime;
+    const side = this.facing;
+    const corner = side > 0 ? ledge.right : ledge.left;
+    const out = between(t, 0.5, 0.75) - between(t, HANG_UNTIL + 0.35, HANG_UNTIL + 0.7);
+    const down = between(t, 0.6, 0.9) - between(t, HANG_UNTIL, HANG_UNTIL + 0.5);
+    this.edge = [corner, ledge.y];
+    this.x = corner + side * (out * (ERRANDS.hang + HANG_OUT) - ERRANDS.hang);
+    this.y = ledge.y + down * HANG_DROP;
+    return true;
+  }
+
   acting(dt, ledges) {
-    if (!this.stand(ledges)) return;
+    if (!(this.act === "hang" ? this.holdOn(ledges) : this.stand(ledges))) return;
     const before = this.actTime;
     this.actTime += dt;
     const t = this.actTime;
@@ -366,8 +444,19 @@ export class Pet {
         this.say("heart");
       }
     }
-    const length = Object.hasOwn(this.acts, act) ? this.acts[act]
-      : (Object.hasOwn(REACTIONS, act) ? REACTIONS[act] : (EVERYDAY_ACTS[act] ?? 0.0));
+    if (Object.hasOwn(ROLLS, act) && this.skin.rig !== null) {
+      const [speed, start, stop] = ROLLS[act];
+      const rolling = between(t, start, start + 0.3) - between(t, stop, stop + 0.3);
+      this.x += this.facing * speed * rolling * dt;
+      const left = this.ledge.left + EDGE_MARGIN;
+      const right = this.ledge.right - EDGE_MARGIN;
+      if ((this.x >= right && this.facing > 0) || (this.x <= left && this.facing < 0)) {
+        this.x = Math.max(left, Math.min(right, this.x));
+        this.facing = -this.facing;
+      }
+    }
+    for (const [moment, mark] of this.skin.cues[act] ?? []) if (reached(moment)) this.say(mark);
+    const length = [this.acts, REACTIONS, EVERYDAY_ACTS, this.skin.acts].find((acts) => Object.hasOwn(acts, act))?.[act] ?? 0.0;
     if (t >= length) this.endAct();
   }
 
@@ -496,6 +585,18 @@ export class Pet {
       this.walkPhase += dt * 9.0;
       this.x += this.facing * WALK_SPEED * (PACE[this.emotion] ?? 1.0) * dt;
       const ledge = this.ledge;
+      if (this.errand !== null) {
+        const [act, side] = this.errand;
+        const spot = this.spot(act, side);
+        if (spot === null) {
+          this.errand = null;
+        } else if ((spot - this.x) * this.facing <= 0.0) {
+          this.errand = null;
+          this.x = spot; this.facing = side;
+          this.begin(act);
+        }
+        return;
+      }
       if (this.x <= ledge.left + EDGE_MARGIN || this.x >= ledge.right - EDGE_MARGIN) {
         this.atEdge(ledge);
         if (this.mood === Mood.AIR) return;
@@ -554,12 +655,14 @@ export class Pet {
       this.perform("look");
       return;
     }
-    if (this.emotion === null && this.rng.random() < EVERYDAY_CHANCE) {
-      const choices = Object.keys(EVERYDAY_ACTS)
-        .filter((act) => act !== this.lastAct && (act !== "oops" || this.skin.back));
-      this.perform(this.rng.choice(choices));
-      this.lastAct = this.act;
-      if (this.act !== null) return;
+    if (this.emotion === null && this.rng.random() < this.skin.lively) {
+      const choices = [...Object.keys(EVERYDAY_ACTS), ...this.skin.picks]
+        .filter((act) => act !== this.lastAct && (act !== "oops" || this.skin.hasBack));
+      const chosen = this.rng.choice(choices);
+      if (this.perform(chosen)) {
+        this.lastAct = chosen;
+        return;
+      }
     }
     if (this.emotion === null && this.rng.random() < ACT_CHANCE) {
       const choices = Object.keys(this.acts).filter((act) => act !== this.lastAct);
@@ -761,38 +864,7 @@ export class Pet {
 
 export const PIXEL = 4;
 
-const BODY = [
-  "..oooooooooooo..", "..oooooooooooo..", "..oooooooooooo..", "..oooooooooooo..",
-  "oooooooooooooooo", "..oooooooooooo..", "..oooooooooooo..",
-];
-const ARMS_UP = [
-  "..oooooooooooo..", "..oooooooooooo..", "o.oooooooooooo.o", "oooooooooooooooo",
-  "..oooooooooooo..", "..oooooooooooo..", "..oooooooooooo..",
-];
-const LEGS = {
-  stand: ["...d.d....d.d...", "...d.d....d.d..."],
-  walk_a: ["...d.d....d.d...", "...d......d....."],
-  walk_b: ["...d.d....d.d...", ".....d......d..."],
-  tuck: ["...d.d....d.d...", "................"],
-  dangle: ["..d..d....d..d..", ".d....d..d....d."],
-};
-const SAD_BODY = [
-  "..oooooooooooo..", "..oooooooooooo..", "..oooooooooooo..", "..oooooooooooo..",
-  "..oooooooooooo..", "oooooooooooooooo", "..oooooooooooo..",
-];
-const EYE_COLUMNS = [4, 11];
 const PACE = { sad: 0.45, angry: 1.8 };
-const BROWS = { sad: [1, -1], angry: [-1, 1] };
-
-function clawdFace(rows, pet) {
-  const shift = pet.expression in BROWS ? 0 : pet.look();
-  const brows = BROWS[pet.expression] ?? [0, 0];
-  EYE_COLUMNS.forEach((column, i) => {
-    const x = column + shift;
-    rows[3][x] = "k";
-    if (!pet.eyesClosed) rows[2][x + brows[i]] = "k";
-  });
-}
 
 const CAT_BODY = [
   ".K..........K.", ".KK........KK.", ".KHKKKKKKKKHK.", "KKKKKKKKKKKKKK", "KKKKKKKKKKKKKK",
@@ -859,23 +931,22 @@ function catFace(rows, pet) {
 export class Skin {
   constructor(spec) {
     Object.assign(this, {
-      outline: false, stalks: false, groom: null, tail: null, back: null, fedUp: "Hey! Stop poking me!", ...spec,
+      outline: false, stalks: false, groom: null, tail: null, back: null, fedUp: "Hey! Stop poking me!",
+      // For a skin drawn by a puppet: see Skin in core.py.
+      pixel: PIXEL, rig: null, costume: null, size: null, acts: {}, cues: {}, picks: [], lively: EVERYDAY_CHANCE, hold: 0.45,
+      ...spec,
     });
   }
-  get columns() { return this.body[0].length; }
-  get rows() { return this.body.length + 2; }
-  get height() { return this.rows * PIXEL; }
-  get width() { return this.columns * PIXEL; }
-  offset(row, column) { return [(column + 0.5 - this.columns / 2) * PIXEL, -(this.rows - row) * PIXEL]; }
+  get hasBack() { return this.back !== null || this.rig !== null; }
+  get columns() { return this.size ? this.size[0] : this.body[0].length; }
+  get rows() { return this.size ? this.size[1] : this.body.length + 2; }
+  get height() { return this.rows * this.pixel; }
+  get width() { return this.columns * this.pixel; }
+  offset(row, column) { return [(column + 0.5 - this.columns / 2) * this.pixel, -(this.rows - row) * this.pixel]; }
 }
 
-export const CLAWD = new Skin({
-  key: "clawd", name: "Clawd", body: BODY, armsUp: ARMS_UP, sadBody: SAD_BODY, legs: LEGS, face: clawdFace,
-  palette: { o: "#D97757", r: "#C8432B", d: "#B4583A", k: "#1E1E1E" },
-  angry: { o: "r" }, tears: [[3.5, 4.0], [3.5, 11.0]],
-});
 export const CAT = new Skin({
-  key: "cat", name: "Amir Latex", body: CAT_BODY, armsUp: CAT_ARMS_UP, sadBody: CAT_SAD_BODY, legs: CAT_LEGS,
+  key: "cat", name: "Latex OG", body: CAT_BODY, armsUp: CAT_ARMS_UP, sadBody: CAT_SAD_BODY, legs: CAT_LEGS,
   face: catFace,
   palette: {
     K: "#16161C", H: "#3C4150", S: "#E8B99A", p: "#E4775F", W: "#FFFFFF", M: "#7A2E34", Z: "#D5DAE3", C: "#9EA7B8",
@@ -884,12 +955,52 @@ export const CAT = new Skin({
   angry: { S: "p" }, tears: [[5.0, 2.5], [5.0, 11.5]], outline: true, stalks: true,
   groom: CAT_GROOM, tail: [[11, 13], [10, 13]], back: CAT_BACK, fedUp: "אין לי מפתח לשירותים פה!",
 });
-export const SKINS = { clawd: CLAWD, cat: CAT };
+// The same cat, finely drawn and fully animated: see amir/.
+const V2 = {
+  key: "amir", name: "Latex V2", body: [], palette: PALETTE, angry: ANGRY, tears: [[12.0, 6.0], [12.0, 21.0]],
+  outline: true, stalks: true, fedUp: CAT.fedUp, pixel: 2, rig: Rig, size: [28, 30],
+  acts: { ...ACTS, ...COSTUME_ACTS }, cues: CUES, picks: [...Object.keys(ACTS), ...LOVES], lively: 0.45, hold: 0.2,
+};
+export const AMIR = new Skin(V2);
+// Him again, dressed up: each one is a skin, and he changes into it in a puff of smoke.
+export const COSTUMES = Object.entries(WARDROBE).map(([key, costume]) => new Skin({
+  ...V2, key, name: costume.name, costume, picks: [...V2.picks, ...Array(6).fill(costume.loves).flat()],
+}));
+export const SKINS = Object.fromEntries([AMIR, CAT, ...COSTUMES].map((skin) => [skin.key, skin]));
 
-export function skinNamed(key) { return SKINS[key] ?? CLAWD; }
+export function skinNamed(key) { return Object.hasOwn(SKINS, key) ? SKINS[key] : AMIR; }
+
+// Where to draw frame(pet) with its feet at (x, feet): [left, top, cell width, cell height].
+export function cells(pet, x, feet) {
+  const rows = frame(pet);
+  const { pixel, rig } = pet.skin;
+  if (rig !== null) {
+    return [Math.floor(x + 0.5) - (rows[0].length * pixel) / 2, Math.floor(feet + 0.5) - rows.length * pixel, pixel, pixel];
+  }
+  const squash = pet.squash + pet.breathing;
+  const across = pixel * (1.0 + squash);
+  const down = pixel * (1.0 - squash);
+  return [x - (rows[0].length * across) / 2, feet - rows.length * down, across, down];
+}
+
+// The same picture as strips -- [row, first column, length, letter] -- without the transparent cells.
+export function runs(rows) {
+  const out = [];
+  rows.forEach((row, r) => {
+    let start = 0;
+    for (let c = 1; c <= row.length; c++) {
+      if (c === row.length || row[c] !== row[start]) {
+        if (row[start] !== ".") out.push([r, start, c - start, row[start]]);
+        start = c;
+      }
+    }
+  });
+  return out;
+}
 
 export function frame(pet) {
   const skin = pet.skin;
+  if (skin.rig !== null) return pet.rig.rows;
   if (pet.facingAway && skin.back) {
     return [...skin.back, ...skin.legs.stand];
   }
@@ -935,11 +1046,13 @@ export const PROPS = {
 };
 // The saw held from the other side: handle towards the pet either way.
 PROPS.saw_left = [PROPS.saw[0].map((row) => [...row].reverse().join("")), PROPS.saw[1]];
+PROPS.mug = [["rrrrr.", "rwwrrr", "rwwr.r", "rrrrrr", "rrrrr."], { r: "#D8453E", w: "#F7D9D2" }];
+PROPS.mug_left = [PROPS.mug[0].map((row) => [...row].reverse().join("")), PROPS.mug[1]];
 
 // Where the plank of a "saw" act is, from the feet: lifted off the floor to its paws, on the side it faces.
 export function sawPlankAt(pet) {
   const lift = Math.min(1.0, pet.actTime / SAW_FROM);
-  return [pet.facing * 30.0, -4.0 - lift * (pet.skin.height * 0.45 - 4.0)];
+  return [pet.facing * 30.0, -4.0 - lift * (pet.skin.height * pet.skin.hold - 4.0)];
 }
 
 export function ghostOffset(t) { return -Math.min(40.0, Math.max(0.0, t - 0.4) * 30.0); }
@@ -973,6 +1086,11 @@ export function actView(pet) {
       const seed = Math.trunc(t * 12);
       view.noise = seed;
       for (const row of [2, 3, 5, 6]) view.shift[row] = ((seed * (row + 3)) % 5) - 2;
+      if (pet.skin.rig !== null) { // finer rows, and room above the head
+        const first = frame(pet).length - pet.skin.rows;
+        view.shift = Object.fromEntries(Object.entries(view.shift)
+          .flatMap(([row, by]) => [0, 1, 2].map((i) => [first + row * 3 + i, 2 * by])));
+      }
       view.labels.push(["JAMMED", 0.0, top - 22, "bad"]);
     }
   } else if (act === "spoof") {
@@ -1006,6 +1124,9 @@ export function actView(pet) {
       const drop = Math.min(-4.0, y + 160.0 * fall * fall);
       for (const side of [-1, 1]) view.props.push(["half_plank", x + side * (9.0 + 25.0 * fall), drop, 1.0]);
     }
+  } else if (act === "mug") {
+    const [x, y, solid] = mugAt(t);
+    if (solid > 0.0) view.props.push([pet.facing > 0 ? "mug" : "mug_left", pet.facing * x, y, solid]);
   }
   return view;
 }

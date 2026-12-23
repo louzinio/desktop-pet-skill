@@ -23,6 +23,9 @@ sys.path.insert(0, str(Path(_core_at).resolve() if _core_at else HERE.parent / "
 
 from desktop_pet.core import (  # noqa: E402
     ACT_PACKS,
+    AMIR,
+    COSTUMES,
+    EVERYDAY_ACTS,
     Bounds,
     Ledge,
     Mulberry32,
@@ -41,9 +44,11 @@ LEDGE_SETS = [
     [[0.0, 1200.0, 800.0, None], [140.0, 440.0, 600.0, "panel"], [500.0, 900.0, 480.0, "button"]],
 ]
 SCENARIOS = [
-    {"name": "clawd-with-acts", "seed": 1, "skin": "clawd", "acts": "gnss"},
-    {"name": "cat-without-acts", "seed": 7, "skin": "cat", "acts": None},
+    {"name": "og-without-acts", "seed": 7, "skin": "cat", "acts": None},
+    {"name": "v2-with-acts", "seed": 1, "skin": "amir", "acts": "gnss"},
 ]
+TOUR = {"name": "v2-every-act-and-costume", "seed": 3, "skin": "amir", "acts": None, "every": 20}
+"""Its own inputs: every act of his in turn, changing his clothes as he goes; recorded every 20 steps."""
 
 
 _ACT_STEPS = {2000: "gps", 2400: "jam", 2800: "spoof", 3200: "pps", 3600: "cesium", 4000: "holdover"}
@@ -80,7 +85,7 @@ def _inputs(step: int) -> dict:
     elif step == 1850:
         events = [["perform", "wave"]]
     elif 1400 <= step < 1450:
-        events = [["perform", "oops"]]  # the cat turns round; Clawd has no back to show
+        events = [["perform", "oops"]]  # turns round
     elif 4300 <= step < 4400:
         # Woken (the cursor has been still since step 1700, so it sleeps), then the saw.
         events = [["startle"], ["perform", "saw"]] if step == 4300 else [["perform", "saw"]]
@@ -92,6 +97,19 @@ def _inputs(step: int) -> dict:
             "events": events}
 
 
+def _tour() -> list[dict]:
+    keys = [skin.key for skin in COSTUMES]
+    out: list[dict] = []
+    for i, (act, seconds) in enumerate({**EVERYDAY_ACTS, **AMIR.acts}.items()):
+        for step in range(int(seconds * 60) + 120):
+            # Put down in the middle of the shelf, dressed for it, and asked until he does it.
+            events: list = [["grab"], ["drag_to", 640.0, 470.0], ["wear", keys[i % len(keys)]], ["throw", 0.0, 0.0]] if step == 0 else []
+            if 20 <= step < 90:
+                events.append(["perform", act])
+            out.append({"dt": 1 / 60, "cursor": [1190.0, 20.0 + step % 7], "ledges": 0, "events": events})
+    return out
+
+
 def _ledges(index: int, keys: dict) -> list[Ledge]:
     return [Ledge(left, right, y, keys.setdefault(key, key) if key else None)
             for left, right, y, key in LEDGE_SETS[index]]
@@ -99,6 +117,9 @@ def _ledges(index: int, keys: dict) -> list[Ledge]:
 
 def _apply(pet: Pet, event: list) -> None:
     name, *args = event
+    if name == "wear":
+        pet.skin = skin_named(args[0])
+        return
     getattr(pet, name)(*args)
 
 
@@ -113,8 +134,20 @@ def _state(pet: Pet, step: int) -> dict:
         "speech": pet.speech, "dizzy": pet.dizzy, "petting": pet.petting,
     }
     if step % 10 == 0:
-        state["frame"] = frame(pet)
+        rows = frame(pet)
+        if pet.skin.rig is None or step % 800 == 0:
+            state["frame"] = rows
+        else:  # a big picture: only its fingerprint
+            state["ink"] = ink(rows)
     return state
+
+
+def ink(rows: list[str]) -> int:
+    """A number that changes when any cell does."""
+    total = 0
+    for letter in "".join(rows):
+        total = (total * 31 + ord(letter)) % 1000003
+    return total
 
 
 def run(scenario: dict, inputs: list[dict]) -> list[dict]:
@@ -122,12 +155,13 @@ def run(scenario: dict, inputs: list[dict]) -> list[dict]:
     pet.skin = skin_named(scenario["skin"])
     pet.acts = dict(ACT_PACKS[scenario["acts"]]) if scenario["acts"] else {}
     keys: dict = {}
-    states = []
+    states, every = [], scenario.get("every", 1)
     for step, given in enumerate(inputs):
         for event in given["events"]:
             _apply(pet, event)
         pet.step(given["dt"], _ledges(given["ledges"], keys), tuple(given["cursor"]), Bounds(*BOUNDS))
-        states.append(_state(pet, step))
+        if step % every == 0:
+            states.append(_state(pet, step))
     return states
 
 
@@ -160,16 +194,19 @@ def build() -> dict:
         "bounds": BOUNDS,
         "ledge_sets": LEDGE_SETS,
         "inputs": inputs,
-        "scenarios": [{**scenario, "states": run(scenario, inputs)} for scenario in SCENARIOS],
+        "scenarios": [
+            *({**scenario, "states": run(scenario, inputs)} for scenario in SCENARIOS),
+            {**TOUR, "inputs": _tour(), "states": run(TOUR, _tour())},
+        ],
     }
 
 
 def check(trace: dict) -> list[str]:
     problems = []
     for scenario in trace["scenarios"]:
-        states = run(scenario, trace["inputs"])
+        states = run(scenario, scenario.get("inputs", trace["inputs"]))
         for step, (want, got) in enumerate(zip(scenario["states"], states, strict=True)):
-            problem = _close(want, got, f"{scenario['name']} step {step}")
+            problem = _close(want, got, f"{scenario['name']} step {step * scenario.get('every', 1)}")
             if problem:
                 problems.append(problem)
                 break

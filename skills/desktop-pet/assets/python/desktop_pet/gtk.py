@@ -24,7 +24,7 @@ gi.require_version("Pango", "1.0")
 gi.require_version("PangoCairo", "1.0")
 from gi.repository import Gdk, GLib, Gtk, Pango, PangoCairo  # noqa: E402
 
-from .core import GNSS_ACTS, PIXEL, PROPS, Bounds, Ledge, Pet, act_view, frame, skin_named  # noqa: E402
+from .core import GNSS_ACTS, PROPS, Bounds, Ledge, Pet, act_view, cells, frame, runs, skin_named  # noqa: E402
 
 FRAME_MS = 16
 PERCH_REFRESH_S = 0.5
@@ -54,7 +54,7 @@ def _rgb(colour: str) -> tuple[float, float, float]:
 
 
 class GtkPet:
-    def __init__(self, window: Gtk.Window, skin: str = "clawd", acts: dict | str | None = None,
+    def __init__(self, window: Gtk.Window, skin: str = "amir", acts: dict | str | None = None,
                  perches: Iterable[type] | Callable | None = None) -> None:
         self.window = window
         self.pet = Pet(0.0, 0.0)
@@ -179,20 +179,15 @@ class GtkPet:
 
     def _draw(self, _area, context) -> bool:
         pet = self.pet
-        rows = frame(pet)
         palette = pet.skin.palette
-        squash = pet.squash + pet.breathing
-        across = PIXEL * (1.0 + squash)
-        down = PIXEL * (1.0 - squash)
-        left = pet.x - len(rows[0]) * across / 2
-        top = pet.y - len(rows) * down
-        for r, row in enumerate(rows):
-            for c, cell in enumerate(row):
-                if cell in palette:
-                    context.set_source_rgb(*_rgb(palette[cell]))
-                    context.rectangle(left + c * across, top + r * down, across + 0.5, down + 0.5)
-                    context.fill()
+        left, top, across, down = cells(pet, pet.x, pet.y)
+        bleed = 0.0 if pet.skin.rig is not None else 0.5  # squashed cells overlap, to leave no hairlines
         view = act_view(pet)
+        for r, c, n, cell in runs(frame(pet)):
+            if cell in palette:
+                context.set_source_rgb(*_rgb(palette[cell]))
+                context.rectangle(left + (c + view.shift.get(r, 0)) * across, top + r * down, n * across + bleed, down + bleed)
+                context.fill()
         for name, x, y, alpha in view.props:
             grid, colours = PROPS[name]
             prop_left = pet.x + x - len(grid[0]) * _PROP_PIXEL / 2

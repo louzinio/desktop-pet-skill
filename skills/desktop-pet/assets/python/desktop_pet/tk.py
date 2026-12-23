@@ -5,8 +5,8 @@
     pet.start()
 
 Tk widgets cannot be transparent, so the pet is drawn as a handful of small coloured
-frames -- one per run of same-coloured pixels -- placed over the window. Everything else
-in the window stays clickable. The body, the face, the feelings, the tears, puffs, dust,
+frames -- one per block of same-coloured pixels -- placed over the window, and only the
+ones that changed are touched. Everything else in the window stays clickable. The body, the face, the feelings, the tears, puffs, dust,
 hearts and veins, the act props, the fly, the dizzy stars and the thinking dots are drawn,
 and what it says comes up in a small label over its head; the text marks ("!", "z"...)
 are not drawn.
@@ -19,7 +19,7 @@ import time
 import tkinter as tk
 from collections.abc import Callable, Iterable
 
-from .core import GNSS_ACTS, PIXEL, PROPS, Bounds, Ledge, Pet, act_view, frame, skin_named
+from .core import GNSS_ACTS, PROPS, Bounds, Ledge, Pet, act_view, cells, frame, runs, skin_named
 
 FRAME_MS = 16
 PERCH_REFRESH_S = 0.5
@@ -44,8 +44,30 @@ _STAR = "#F2B632"
 _PROP_PIXEL = 3
 
 
+def _blocks(rows: list[str], solid: bool) -> list[tuple[int, int, int, int, str]]:
+    """The picture as few rectangles: row, column, height, width, letter. ``solid`` lays the
+    whole silhouette first, in its commonest letter, and the other letters over it."""
+    if not solid:
+        return [(r, c, 1, n, letter) for r, c, n, letter in runs(rows)]
+    drawn = "".join(rows).replace(".", "")
+    ground = max(set(drawn), key=drawn.count, default=".")
+    shape = ["".join("." if letter == "." else ground for letter in row) for row in rows]
+    detail = [row.replace(ground, ".") for row in rows]
+    out = []
+    for layer in (shape, detail):
+        open_blocks: dict[tuple[int, int, str], list[int]] = {}
+        for r, c, n, letter in runs(layer):
+            block = open_blocks.get((c, n, letter))
+            if block is not None and block[0] + block[1] == r:
+                block[1] += 1
+            else:
+                open_blocks[c, n, letter] = block = [r, 1, c, n]
+                out.append((block, letter))
+    return [(r, c, height, width, letter) for (r, height, c, width), letter in out]
+
+
 class TkPet:
-    def __init__(self, root, skin: str = "clawd", acts: dict | str | None = None,
+    def __init__(self, root, skin: str = "amir", acts: dict | str | None = None,
                  perches: Iterable[str] | Callable | None = None) -> None:
         self.root = root
         self.pet = Pet(0.0, 0.0)
@@ -54,7 +76,11 @@ class TkPet:
         self._perch_test = perches if callable(perches) else None
         self._perch_classes = frozenset(perches) if perches is not None and not callable(perches) else DEFAULT_PERCHES
         self._pool: list[tk.Frame] = []
+        self._shown: list[tuple | None] = []
+        self._colours: list[str] = []
         self._used = 0
+        self._rows: list[str] | None = None
+        self._blocks: list[tuple[int, int, int, int, str]] = []
         self._perches: list = []
         self._perches_age = PERCH_REFRESH_S
         self._last = 0.0
@@ -75,8 +101,8 @@ class TkPet:
         if self._job is not None:
             self.root.after_cancel(self._job)
             self._job = None
-        for tile in self._pool:
-            tile.place_forget()
+        self._used = 0
+        self._hide_unused()
         if self._bubble is not None:
             self._bubble.place_forget()
 
@@ -95,6 +121,8 @@ class TkPet:
         if self._perches_age >= PERCH_REFRESH_S:
             self._perches = list(self._find_perches(self.root))
             self._perches_age = 0.0
+            for tile in self._pool:  # above whatever the app has added since
+                tile.lift()
         self.pet.step(dt, self._ledges(), self._cursor(), self._bounds())
         self._draw()
 
@@ -147,32 +175,34 @@ class TkPet:
             tile.bind("<ButtonRelease-1>", self._release)
             tile.bind("<Double-Button-1>", self._double)
             self._pool.append(tile)
-        tile = self._pool[self._used]
+            self._shown.append(None)
+            self._colours.append("")
+        index = self._used
         self._used += 1
-        tile.configure(background=colour)
-        tile.place(x=round(x), y=round(y), width=max(1, round(width)), height=max(1, round(height)))
-        tile.lift()
+        if self._colours[index] != colour:
+            self._colours[index] = colour
+            self._pool[index].configure(background=colour)
+        place = (round(x), round(y), max(1, round(width)), max(1, round(height)))
+        if self._shown[index] != place:
+            self._shown[index] = place
+            self._pool[index].place(x=place[0], y=place[1], width=place[2], height=place[3])
+
+    def _hide_unused(self) -> None:
+        for index in range(self._used, len(self._pool)):
+            if self._shown[index] is not None:
+                self._shown[index] = None
+                self._pool[index].place_forget()
 
     def _draw(self) -> None:
         self._used = 0
         pet = self.pet
         rows = frame(pet)
         palette = pet.skin.palette
-        squash = pet.squash + pet.breathing
-        across = PIXEL * (1.0 + squash)
-        down = PIXEL * (1.0 - squash)
-        left = pet.x - len(rows[0]) * across / 2
-        top = pet.y - len(rows) * down
-        for r, row in enumerate(rows):
-            c = 0
-            while c < len(row):
-                cell = row[c]
-                end = c + 1
-                while end < len(row) and row[end] == cell:
-                    end += 1
-                if cell in palette:
-                    self._tile(left + c * across, top + r * down, (end - c) * across, down, palette[cell])
-                c = end
+        left, top, across, down = cells(pet, pet.x, pet.y)
+        if rows is not self._rows:  # a rig's picture changes 20 times a second, not 60
+            self._rows, self._blocks = rows, _blocks(rows, pet.skin.rig is not None)
+        for r, c, height, width, cell in self._blocks:
+            self._tile(left + c * across, top + r * down, width * across, height * down, palette[cell])
         view = act_view(pet)
         for name, x, y, alpha in view.props:
             if alpha < 0.5:
@@ -212,8 +242,7 @@ class TkPet:
                     for c, mark in enumerate(row):
                         if mark == "x":
                             self._tile(x - 7.5 + c * 3, y + r * 3, 3, 3, colour)
-        for tile in self._pool[self._used:]:
-            tile.place_forget()
+        self._hide_unused()
 
     def _say(self, text: str | None) -> None:
         """What it says, in a label over its head -- Tk has no transparent text to float."""
