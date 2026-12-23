@@ -17,7 +17,9 @@ jobs:
           node-version: "22"
       - run: pip install pytest
       - name: Python core and the reference trace
-        run: pytest -q tests/test_core.py
+        run: pytest -q tests/test_core.py tests/test_scripts.py
+      - name: The puppet, his acts and his wardrobe
+        run: pytest -q tests/test_amir.py
       - name: JavaScript core against the same trace
         run: node --test tests/js/trace.test.mjs
 
@@ -40,6 +42,8 @@ jobs:
         run: DESKTOP_PET_QT=PyQt6 pytest -q tests/test_qt.py
       - name: Qt adapter on PyQt5
         run: DESKTOP_PET_QT=PyQt5 pytest -q tests/test_qt.py
+      - name: The companion program
+        run: pytest -q tests/test_companion.py
       - name: Web adapter in Chromium
         run: pytest -q tests/test_web.py
 

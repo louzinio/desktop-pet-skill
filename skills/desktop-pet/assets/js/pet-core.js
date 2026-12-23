@@ -208,6 +208,8 @@ export class Pet {
     if (this.mood !== Mood.ACT) this.act = null;
     if (this.mood !== Mood.WALK || this.emotion !== null) this.errand = null;
     this.bounds = bounds;
+    // A widget too close to the top would leave its head outside the window. The floor has no key.
+    ledges = ledges.filter((ledge) => ledge.key === null || ledge.y - this.skin.height >= bounds.top);
     const handler = {
       [Mood.IDLE]: this.grounded, [Mood.WALK]: this.grounded, [Mood.SLEEP]: this.sleeping,
       [Mood.CROUCH]: this.crouching, [Mood.AIR]: this.flying, [Mood.LAND]: this.landing,

@@ -12,13 +12,21 @@ tail of loose pixels.
 - Every existing act drawn anew, and three of its own: `mug` (pushes a mug off the edge while
   looking at you), `hang` (dangles from the edge and climbs back), `polish` (rubs the suit until it
   shines, then puts on sunglasses).
-- `oops` for this skin: turns round with toilet paper stuck to its tail.
+- `oops` for this skin: the suit has torn over pink heart boxers.
 - A preview script that draws every pose and film strips of every act, and a short drawing guide,
   so new skins come out at this level.
 
-**Non-goals.** Redrawing Clawd. Changing apps that already copied the pet.
+**Added while building, at the owner's request**
+- A sea of acts, carpentry above all; he loves wood.
+- Costumes that switch like skins, all worn over the cat suit, whose every piece follows the animation.
+- Never frozen: he fidgets and his tail moves whatever he is doing, asleep too.
+- One line to add him to any app: `attach()`, a one-file web script, an installer, and a companion
+  program for apps in other languages.
+- Clawd leaves the skill. Latex V2 (`amir`) is the main pet and Latex OG (`cat`) the second.
 
-**Must not change.** Clawd and the original cat, which stays as its own skin ("Amir Latex OG",
+**Non-goals.** Changing apps that already copied the pet.
+
+**Must not change.** The original cat, which stays as its own skin ("Latex OG",
 key `cat`): same pixels, same behaviour, proved by the existing reference trace.
 
 **Constraints.** No dependencies; Python 3.10+; Qt, Tk, GTK 3 and web; the JavaScript core stays a

@@ -33,7 +33,7 @@ acts and errands (walk to the edge, then act). Adapters draw merged runs from sh
 ### Task 2: The core (`core.py`)
 - `Skin.pixel`, `Skin.rig`, `Skin.acts`, `Skin.size`; `cells(pet, x, feet) -> (left, top, across, down)`;
   `runs(rows) -> [(row, column, length, letter)]`; errands; acts `mug`, `hang`, `polish`; `AMIR` skin.
-- Tests: the trace for `clawd` and `cat` still passes unchanged; the Review Focus lines above.
+- Tests: the trace for `cat` still passes unchanged; the Review Focus lines above.
 
 ### Task 3: Adapters (`qt.py`, `tk.py`, `gtk.py`, `pet-dom.js`)
 - Draw through `cells` and `runs`; Tk merges tiles. Measure Tk's frame time with the new skin.

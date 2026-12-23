@@ -344,6 +344,8 @@ class Pet:
         if self.mood is not Mood.WALK or self.emotion is not None:
             self.errand = None
         self._bounds = bounds
+        # A widget too close to the top would leave its head outside the window. The floor has no key.
+        ledges = [ledge for ledge in ledges if ledge.key is None or ledge.y - self.skin.height >= bounds.top]
 
         handler = {
             Mood.IDLE: self._grounded,

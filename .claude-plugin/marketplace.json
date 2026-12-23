@@ -7,7 +7,7 @@
     {
       "name": "desktop-pet",
       "source": "./",
-      "description": "A pixel pet that lives on your app's buttons and fields -- Qt, Tk, GTK, web, Electron, or ported anywhere."
+      "description": "An animated pixel cat with costumes that lives on your app's buttons and fields -- Qt, Tk, GTK, web, Electron, or beside any other app."
     }
   ]
 }

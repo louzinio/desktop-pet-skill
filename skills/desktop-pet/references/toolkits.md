@@ -12,7 +12,10 @@ unless the user explicitly wants it roaming the desktop.
 4. **Where is the cursor?** In the same coordinates; last known position when outside.
 5. **What ticks it?** A ~16 ms timer or the toolkit's frame clock, passing real elapsed time.
 
+**Weigh the companion first.** It needs no port at all, whatever the app is written in.
+
 ## Contents
+- The companion: any language, any toolkit
 - Linux display servers: X11 and Wayland
 - Qt in C++ (Widgets) and QML
 - GTK 4 (Python, C, Rust, Vala)
@@ -27,6 +30,76 @@ unless the user explicitly wants it roaming the desktop.
 - Go: Fyne
 - Terminal UIs (curses, Textual, ratatui)
 
+## The companion: any language, any toolkit
+
+He runs as a program of his own: a small see-through window that is always on top, and walks along
+the top edge of the app's window. The app starts it and writes lines to its standard input. When
+the app ends, or closes the pipe, he leaves.
+
+```bash
+pip install PySide6
+python -m desktop_pet --pid 4242 --listen --skin chef      # in the folder that holds desktop_pet/
+```
+
+| Line | |
+| --- | --- |
+| `cheer`, `startle`, `happy 3`, `sad 5`, `angry 4` | how he feels, for so many seconds |
+| `think on`, `think off` | three dots over his head while a job runs |
+| `say Saved!`, `act saw`, `skin chef` | speaks, performs, changes (`--list` shows them all) |
+| `window 100 80 900 640` | where the app's window is: x, y, width, height |
+| `perch save 140 600 120`, `perch save off` | a button to stand on: a name with no spaces, x, y, width |
+| `quit` | |
+
+On Windows and X11 he finds the window of `--pid` (or `--window "part of its title"`) by himself.
+On macOS, and for perches everywhere, the app says where: send `window` when it moves or resizes, in
+the units of the screen, not of the window. Tested on X11; the Windows part is written to the
+documented calls but has not been run on Windows here, so check it there first. On Wayland it asks
+for XWayland, and how well that places a window depends on the desktop.
+
+Starting it, and one line:
+
+```js
+// Node (an Electron main process, a CLI...)
+const { spawn } = require("node:child_process");
+const pet = spawn("python", ["-m", "desktop_pet", "--pid", String(process.pid), "--listen"],
+                  { cwd: folder, stdio: ["pipe", "ignore", "ignore"] });
+pet.on("error", () => {}); pet.stdin.on("error", () => {});   // no Python: no pet, and no crash
+pet.stdin.write("cheer\n");
+```
+
+```csharp
+// C#: WPF, WinForms, Avalonia
+var pet = Process.Start(new ProcessStartInfo("python", $"-m desktop_pet --pid {Environment.ProcessId} --listen") {
+    WorkingDirectory = folder, RedirectStandardInput = true, UseShellExecute = false, CreateNoWindow = true });
+pet.StandardInput.AutoFlush = true;
+pet.StandardInput.WriteLine("cheer");
+```
+
+```java
+// Java: Swing, JavaFX
+Process pet = new ProcessBuilder("python", "-m", "desktop_pet", "--pid", "" + ProcessHandle.current().pid(), "--listen")
+    .directory(folder).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+var say = new PrintWriter(pet.getOutputStream(), true);
+say.println("cheer");
+```
+
+```rust
+// Rust: egui, iced, Slint, GTK
+let mut pet = Command::new("python").args(["-m", "desktop_pet", "--pid", &std::process::id().to_string(), "--listen"])
+    .current_dir(folder).stdin(Stdio::piped()).spawn()?;
+writeln!(pet.stdin.as_mut().unwrap(), "cheer")?;
+```
+
+```cpp
+// C++ with Qt
+auto *pet = new QProcess(this);
+pet->setWorkingDirectory(folder);
+pet->start("python", {"-m", "desktop_pet", "--pid", QString::number(QCoreApplication::applicationPid()), "--listen"});
+pet->write("cheer\n");
+```
+
+Treat a failure to start as "no pet", never as an error of the app.
+
 ## Linux display servers: X11 and Wayland
 
 On **Wayland** a client cannot place its own top-level windows or read the pointer outside
@@ -37,7 +110,7 @@ within XWayland's rules; don't rely on it. When unsure, build the in-window laye
 
 ## Qt in C++ (Widgets) and QML
 
-**Widgets.** Port `core.py` to C++ (it is ~600 lines of plain arithmetic). Mirror
+**Widgets.** Port `core.py` to C++ (plain arithmetic; see `porting.md` for the order). Mirror
 `qt.py`'s `WindowPet`: a `QWidget` child of the main window, sized to it, with
 `Qt::WA_TransparentForMouseEvents`, `raise()`d every tick, painting with `QPainter::fillRect`.
 Take presses with `qApp->installEventFilter(this)`: in `eventFilter`, return `true` for a

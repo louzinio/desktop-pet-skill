@@ -181,3 +181,12 @@ def test_it_can_be_told_what_to_say():
     assert act_view(pet).speech == "Saved!"
     _run(pet, 1.1)
     assert pet.speech is None
+
+
+def test_it_never_stands_where_its_head_would_be_cut_off():
+    toolbar, floor = Ledge(100.0, 900.0, 20.0, "toolbar"), FLOOR
+    pet = Pet(500.0, -60.0, rng=Mulberry32(3))
+    for _ in range(1200):
+        pet.step(1 / 60, [floor, toolbar], (-5000.0, -5000.0), BOUNDS)
+        assert pet.ledge is not toolbar
+    assert pet.ledge is floor

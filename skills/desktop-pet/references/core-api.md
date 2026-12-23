@@ -54,7 +54,8 @@ and is dropped back in from the top.
 Pass the widget object itself. When a keyed ledge moves between frames, the pet standing on
 it moves with it; a key that is a fresh string or tuple every frame looks like a new ledge
 each time and the pet falls off. Keyless ledges (`key=None`) are matched by `y` and `left`,
-which is right for fixed things like the floor.
+which is right for fixed things like the floor. A keyed ledge with less room above it than the
+skin is tall is ignored, so its head is never cut off by the top of the window.
 
 Good perches are things with a visible top edge at least ~56 px wide: buttons, fields,
 combo boxes, lists and tables, progress bars, group boxes and cards, tab bars, toolbars.
@@ -63,17 +64,20 @@ Skip the pet's own widgets, invisible or zero-size widgets, and anything outside
 ## Drawing a frame
 
 ```python
-rows = frame(pet)            # e.g. 9 strings of 16 letters for Clawd, 14 x 14 for the cat
+rows = frame(pet)            # 60 strings of 80 letters for Latex V2, 14 x 14 for the OG
 palette = pet.skin.palette   # letter -> "#RRGGBB"; letters not in it are transparent
 ```
 
-Each letter is one `PIXEL` (4 px) square. Squash and stretch, plus a slow breath while it
-stands or sleeps:
+`cells(pet, x, feet)` says where they go -- the left and top of the first cell, and how wide and
+tall a cell is -- and `runs(rows)` joins them into strips `(row, column, length, letter)`, a fifth
+as many rectangles. For a drawn skin the cells squash and stretch, with a slow breath while it
+stands or sleeps; for a puppet (`pet.skin.rig`) they stay whole 2 px squares on whole pixels, because
+it bends its knees instead:
 
 ```
-squash = pet.squash + pet.breathing
-across = PIXEL * (1 + squash)
-down   = PIXEL * (1 - squash)
+squash = pet.squash + pet.breathing          # 0 for a puppet
+across = pet.skin.pixel * (1 + squash)
+down   = pet.skin.pixel * (1 - squash)
 left   = pet.x - len(rows[0]) * across / 2
 top    = pet.y - len(rows) * down
 cell (r, c) -> rectangle(left + c * across, top + r * down, across, down)
@@ -81,7 +85,12 @@ cell (r, c) -> rectangle(left + c * across, top + r * down, across, down)
 
 Draw them as filled rectangles with no antialiasing (add half a pixel to width and height
 to avoid hairline gaps when `squash` is not zero). `pet.skin.width`/`height` give the
-body's unsquashed size -- use them for the hit area.
+body's unsquashed size -- use them for the hit area. A puppet's frame is larger than its body: it
+has room for hats, tools and a tail, so allow 160 px across, and room below the feet for what
+hangs off an edge.
+
+`frame(pet)` returns the same list until a puppet moves (20 times a second), so an adapter for
+which drawing is dear can compare it with `is` and skip.
 
 If `pet.skin.outline` is true and the app is dark, draw a one-cell `#8C95A8` border around
 the filled cells first (the cat is almost black and vanishes on a dark theme otherwise).
@@ -117,9 +126,13 @@ with no act. Every adapter draws the props; the Tk one shows `speech` in a label
 
 Besides the opt-in packs, the pet does things on its own (`EVERYDAY_ACTS`): washes a paw
 (`groom`), `stretch`es, `chase`s its tail (and ends dizzy), swats a `fly`, `sneeze`s,
-`sit`s, and picks up a plank and `saw`s it in two. A skin drawn from behind (`Skin.back`,
-the cat's) also has `oops`: it turns round with a pink thong in full view, then turns back
-blushing. Stroke it with the cursor and it purrs (`pet.purring`); throw it hard and it lands
+`sit`s, picks up a plank and `saw`s it in two, and has an `oops`: turned round, Latex V2 has torn
+his suit over pink heart boxers, and the OG a pink thong. Latex V2 has 38 more of his own in
+`Skin.acts` (see `amir/acts.py`): woodwork (`hammer`, `plane`, `carve`, `build`, `measure`, `drill`,
+`chop`), tricks (`flip`, `skate`, `surf`, `juggle`, `pogo`...), and one for most costumes (`moon`,
+`pancake`, `zap`, `potion`...), which any of him can be asked to `perform`. `mug` and `hang` need a free
+edge and send him walking to one first; `perform` returns False when there is none.
+ Stroke it with the cursor and it purrs (`pet.purring`); throw it hard and it lands
 seeing stars (`pet.dizzy`).
 
 ## Input: grabbing, dragging, throwing
@@ -136,9 +149,9 @@ pet.throw(vx, vy)                            # velocity from the first and last 
 ```
 
 Every press on the body also calls `pet.poke()`: five within two seconds and it is fed up --
-cross, saying `pet.skin.fed_up` in a bubble ("Hey! Stop poking me!" for Clawd; the cat says
-it has no key to the toilets here). A double-click is `pet.cheer()`, unless that left it
-fed up. In the Qt adapter a right-click on the pet opens the skin menu. Every press outside the body must reach the app: the
+cross, saying `pet.skin.fed_up` in a bubble (the cat says it has no key to
+the toilets here). A double-click is `pet.cheer()`, unless that left it
+fed up. A right-click on the pet opens the skin menu. Every press outside the body must reach the app: the
 adapters get that from an input region (GTK), a hit box only as big as the body (web), an
 application event filter that only takes presses on the body (Qt), or by being made of
 opaque tiles only where the pet is (Tk).
@@ -152,9 +165,10 @@ opaque tiles only where the pet is (Tk).
 | `pet.startle()` | "!" and a hop |
 | `pet.watch(x, y)` | looks at a point for 1.5 s (typing in a field) |
 | `pet.poke()` | a click on it -- see above |
+| `pet.tell("Saved!", seconds)` | says it in a bubble |
 | `pet.thinking = True/False` | three dots above its head |
 | `pet.perform(name)` | an act or reaction (`"wave"`, `"look"`, `"yawn"`, or an enabled act) |
-| `pet.skin = skin_named("cat")` | changes skin |
+| `pet.skin = skin_named("chef")` | changes skin; between costumes, in a puff of smoke, without interrupting him |
 | `pet.acts = dict(ACT_PACKS["gnss"])` | turns the GNSS skits on |
 
 ## Skins
@@ -171,6 +185,10 @@ eyes, blinking and expressions; `angry` swaps palette letters when furious; `tea
 `tail` (the tail tip's cell down and up, for the swish), `back` (the body from behind --
 without one there is no "oops") and `fed_up` (what it says when poked too often). Register
 a new skin in `SKINS`. In JavaScript the fields are `armsUp`, `sadBody` and `fedUp`.
+
+Latex V2 and his costumes are puppets instead: `rig` makes the object that draws them, `costume` is
+what it wears, and `acts`, `picks`, `cues` and `lively` say what it does unasked and how often. See
+`drawing.md`.
 
 ## Adding an act
 
