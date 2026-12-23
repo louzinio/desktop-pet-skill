@@ -81,6 +81,8 @@ EDGE_ROOM = 48.0
 DIZZY_SPEED = 1500.0
 """A landing faster than this - thrown, not jumped - leaves it seeing stars."""
 DIZZY_S = 1.8
+PAWS_S = 0.7
+"""How long a puppet stays on all fours after a throw: a cat lands on its feet, and is never dizzy."""
 PURR_AFTER = 0.5
 """Seconds of the cursor moving over it before it starts to purr."""
 LOOK_CHANCE = 0.1
@@ -199,6 +201,10 @@ class Pet:
     _next_ear: float = 5.0
     dizzy: float = 0.0
     vy_at_landing: float = 0.0
+    fall: float | None = None
+    """How far through a throw a puppet is, 0 to 1 at the ground; None when it was not thrown."""
+    fall_s: float = 0.0
+    paws: float = 0.0
     petting: float = 0.0
     _purr_beat: float = 0.0
     speech: str | None = None
@@ -339,6 +345,9 @@ class Pet:
                 self.speech = None
         if self.dizzy > 0.0:
             self.dizzy = max(0.0, self.dizzy - dt)
+        self.paws = max(0.0, self.paws - dt)
+        if self.mood is not Mood.AIR:
+            self.fall = None
         if self.mood is not Mood.ACT:
             self.act = None
         if self.mood is not Mood.WALK or self.emotion is not None:
@@ -379,6 +388,10 @@ class Pet:
         self.mood = Mood.AIR
         self.pouncing = False
         self.aim_y = None
+        if self.skin.rig is not None:
+            self.fall, self.fall_s, self.paws = 0.0, 0.0, 0.0
+            if abs(self.vx) > 30.0:
+                self.facing = 1 if self.vx > 0.0 else -1
 
     def cheer(self) -> None:
         self._say("heart")
@@ -889,6 +902,12 @@ class Pet:
         if self.pouncing and self._near_cursor():
             self._catch()
             return
+        if self.fall is not None:
+            left = self._time_to_land(ledges)
+            if self.fall_s == 0.0:
+                self.fall_s = left
+            if self.fall_s > 0.0:
+                self.fall = max(self.fall, min(1.0, 1.0 - left / self.fall_s))
         if self.vy <= 0.0:
             return
         landing = [
@@ -910,9 +929,23 @@ class Pet:
             self.aim_y = None
             self.mood = Mood.LAND
             self.timer = 0.25
-            if hard:
+            if self.fall is not None:
+                self.fall = None
+                self.paws = self.timer = PAWS_S
+            elif hard:
                 self.dizzy = DIZZY_S
                 self.timer = DIZZY_S
+
+    def _time_to_land(self, ledges: list[Ledge]) -> float:
+        """Seconds until it comes down on something, as it is flying now; 0 with nothing below."""
+        best = 0.0
+        for ledge in ledges:
+            if ledge.y >= self.y:
+                t = (math.sqrt(self.vy * self.vy + 2.0 * GRAVITY * (ledge.y - self.y)) - self.vy) / GRAVITY
+                # The floor holds it wherever it comes down: the walls send it back.
+                if (ledge.key is None or ledge.holds(self.x + self.vx * t)) and (best == 0.0 or t < best):
+                    best = t
+        return best
 
     def _held(self, dt: float, ledges: list[Ledge]) -> None:
         self.walk_phase += dt * 16.0
