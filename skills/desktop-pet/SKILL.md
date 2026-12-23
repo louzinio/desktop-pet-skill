@@ -1,178 +1,125 @@
 ---
 name: desktop-pet
-description: Adds a living pixel-art pet (Clawd, or the cat "Amir Latex") to an existing desktop or web app. It stands on the app's own buttons and fields, walks, jumps between them, chases and rides the cursor, can be picked up and thrown, falls asleep, watches the user type, and shows the app's moods. Ready adapters for Qt (PySide6/PyQt6/PySide2/PyQt5), Tkinter, GTK 3 and web/Electron/Tauri, plus a verified core to port to any other toolkit or language (C++ Qt, GTK 4, Swing, JavaFX, wx, Flutter, egui, terminal UIs). Use this whenever someone wants a pet, mascot, companion, buddy, critter or "something cute that walks around" in their app or GUI, wants to put Clawd or the cat into a project, or asks to add the companion from OFIR to another app -- on Linux, Windows or macOS, X11 or Wayland -- even if they don't say "desktop pet".
+description: Puts a living pixel-art pet in any app -- the latex cat Amir Latex, drawn and animated as a puppet, with dozens of acts (sawing, hammering, carving, surfing, guitar...) and 14 costumes to switch between (carpenter, astronaut, clown, chef, technician, scientist, pirate, wizard...). It stands on the app's own buttons and fields, walks, jumps between them, chases the cursor, can be picked up and thrown, sleeps, watches the user type, and shows the app's moods. One line in Qt (PySide6/PyQt6/PySide2/PyQt5), Tkinter, GTK 3, and any web page, Electron or Tauri; a companion program beside apps in any other language (C++, C#, Java, Rust, Go, Swift...); and a verified core to port. Use this whenever someone wants a pet, mascot, companion, buddy, critter or "something cute that walks around" in their app, site or GUI, wants to add, change or dress the cat, asks for new pet animations or costumes, or asks to add the companion from OFIR to another app -- on Linux, Windows or macOS -- even if they don't say "desktop pet".
 ---
 
 # Desktop pet
 
-A small pixel creature that lives on an app's window. The behaviour, physics and pixel art
-are one dependency-free core; a thin adapter per toolkit feeds it the world and draws it.
-Your job is to vendor the core and the right adapter into the target app, attach it to the
-main window, wire a few of the app's own events to the pet's feelings, and prove it works.
+A small pixel creature that lives on an app's window. **Latex V2** (`amir`) is the main one: a
+finely drawn cat in a latex suit who is never still, loves woodwork, and changes into costumes.
+**Latex OG** (`cat`) is the original, simpler drawing. Every costume is a skin of its own.
 
-## What you are building
+Getting him in should take one command and one line. The rest of this file is making him feel
+at home, and proving that he works.
 
-Every frame the adapter calls
-
-```
-pet.step(dt, ledges, cursor, bounds)
-```
-
-- **ledges** -- horizontal surfaces the pet can stand on: the top edge of each visible
-  button, field, list, card..., plus a floor at the bottom of the window. Each carries a
-  `key` (the widget object itself) so the pet rides along when the widget moves.
-- **cursor** and **bounds** -- in the same coordinate space as the ledges.
-
-then draws `frame(pet)` (rows of palette letters, feet at `pet.x, pet.y`), `act_view(pet)`
-and `pet.particles`. It also turns presses on the pet's body into `grab()`, `drag_to()` and
-`throw()`, and lets every other click fall through to the app. That is the whole contract;
-`references/core-api.md` has the details.
-
-## Workflow
-
-### 1. Find the toolkit and the main window
+## 1. Put him in
 
 ```bash
-python <skill>/scripts/detect_toolkit.py /path/to/app
+python <skill>/scripts/install_pet.py /path/to/app                 # says what it would do
+python <skill>/scripts/install_pet.py /path/to/app --write         # does it; --skin chef to dress him
 ```
 
-It reports the toolkit(s) with evidence files, the files that probably build the main
-window, and whether a ready adapter exists. Read the entry point and the main-window file
-yourself before deciding -- an app can import two toolkits, and the busiest is not always
-the one that owns the window.
+It finds the toolkit, copies the files (the app gains no dependency) and adds the line that
+starts him. Read the dry run first: an app can import two toolkits, and `--toolkit tk` settles
+it. When it is not certain where the line goes it says so and changes no code: open the files
+it names, find where the main window is shown, and add the line there yourself.
 
-### 2. Pick the path
-
-| Toolkit | Path |
+| App | What it comes down to |
 | --- | --- |
-| Python + Qt (PySide6, PyQt6, PySide2, PyQt5) | `assets/python/desktop_pet/qt.py` -- `WindowPet` |
-| Python + Tkinter / ttk / customtkinter | `assets/python/desktop_pet/tk.py` -- `TkPet` |
-| Python + GTK 3 (PyGObject) | `assets/python/desktop_pet/gtk.py` -- `GtkPet` |
-| Web page, Electron, Tauri, any webview | `assets/js/pet-core.js` + `assets/js/pet-dom.js` -- `attachPet()` |
-| Anything else | read its section in `references/toolkits.md`, then port the core per `references/porting.md` |
+| Python with Qt, Tk/customtkinter or GTK 3 | `from desktop_pet import attach` then `pet = attach(window)` after the window is shown |
+| Web page, Electron, Tauri, any webview | `<script src="desktop-pet.js"></script>` before `</body>` |
+| A web app with a bundler | the same script in `public/`, or `import { attachPet } from "./pet-dom.js"` |
+| Anything else: C++, C#, Java, Rust, Go, Flutter... | the companion: `python -m desktop_pet --pid <pid> --listen`, started by the app |
+| No app at all | `python -m desktop_pet` -- he lives on the desktop |
 
-Prefer the **in-window** mode everywhere. It works on X11, Wayland, Windows and macOS
-because the pet never has to position a window of its own -- Wayland does not allow that.
-Qt also has `DesktopPet`, which roams the whole screen as its own window; offer it only
-when the user asks for that and runs X11, Windows or macOS.
+- `attach()` never raises. If he cannot start, or the user sets `DESKTOP_PET=0`, the app gets a
+  stand-in on which every call does nothing. No need to guard it.
+- `attach()` with no window finds the app's open one. Pass the window when there are several.
+- The **companion** is a small program beside the app, not inside it. It needs
+  `pip install PySide6`, and a system that lets a window place itself: Windows, macOS, X11. It
+  finds the app's window by itself on Windows and X11; elsewhere the app tells it with a
+  `window` line. `references/toolkits.md` shows how to start and talk to it from each language.
+- To have him inside the window of a toolkit with no adapter, port the core: the recipe for that
+  toolkit is in `references/toolkits.md`, the method in `references/porting.md`. That is hours of
+  work against minutes for the companion, so offer the companion first and say what it lacks: he
+  walks on the window, not on its buttons, unless the app sends `perch` lines.
 
-### 3. Vendor the files
+## 2. Wire the app's moods (this is what makes him feel native)
 
-Copy, don't install -- the point is that the app gains no dependency.
+Find two to four real events in the app -- where it already shows a message, finishes a job or
+reports an error:
 
-- **Python**: copy `assets/python/desktop_pet/` into the app's package (for example
-  `<app>/desktop_pet/` or `<app>/third_party/desktop_pet/`). Keep `__init__.py`, `core.py`
-  and only the adapter the app needs; drop the others so nothing imports a toolkit the app
-  does not have. Fix the import to match where you put it (`from .desktop_pet.qt import ...`).
-- **JavaScript**: copy `pet-core.js` and `pet-dom.js` next to the app's other static
-  scripts and import them as ES modules (or let the app's bundler pick them up).
-- Keep the MIT notice: a `LICENSE` line or header comment crediting
-  `github.com/louzinio/desktop-pet-skill` in the vendored folder.
+| App event | Python (`pet = attach(...)`) | Web (`window.desktopPet`) | Companion, a line |
+| --- | --- | --- | --- |
+| saved, built, sent, passed | `pet.pet.cheer()` | `desktopPet.core.cheer()` | `cheer` |
+| an error | `pet.pet.feel("angry", 5)` | `desktopPet.core.feel("angry", 5)` | `angry 5` |
+| a loss rather than a fault | `pet.pet.feel("sad", 5)` | `desktopPet.core.feel("sad", 5)` | `sad 5` |
+| a long job starts / ends | `pet.pet.thinking = True` / `False` | `desktopPet.core.thinking = true` / `false` | `think on` / `think off` |
+| something to say | `pet.pet.tell("Saved!")` | `desktopPet.core.tell("Saved!")` | `say Saved!` |
 
-### 4. Attach it to the main window
+Don't wire every event; a pet that reacts to everything is noise.
 
-Create the pet once the main window exists and is shown, keep a reference to it for the
-window's lifetime (a garbage-collected pet stops moving), and stop it when the window
-closes. Minimal forms:
+## 3. Let people dress him
 
-```python
-# Qt -- after main_window.show()
-from .desktop_pet.qt import WindowPet
-self.pet = WindowPet(main_window)            # skin="cat" for Amir Latex
-self.pet.start()
-```
+A right-click on him opens his wardrobe in every adapter. The web script remembers the choice;
+in Python pass `on_skin=save_it` and start him with `skin=saved`. From code: `pet.set_skin("astronaut")`,
+or `desktopPet.setSkin("astronaut")`. Each costume has acts it does more often than the others.
 
-```python
-# Tkinter -- after the widgets are built, before root.mainloop()
-from .desktop_pet.tk import TkPet
-pet = TkPet(root)
-pet.start()
-```
+`amir` (Latex V2), `cat` (Latex OG), and him dressed as `carpenter`, `astronaut`, `clown`,
+`chef`, `technician`, `scientist`, `pirate`, `wizard`, `cowboy`, `knight`, `king`, `santa`,
+`detective`, `hero`.
 
-```python
-# GTK 3 -- after window.add(content); it moves the content into a Gtk.Overlay
-from .desktop_pet.gtk import GtkPet
-pet = GtkPet(window)
-pet.start()
-```
+If the app has a settings page, a checkbox and a list of skins belong there.
 
-```js
-// Web / Electron renderer / Tauri
-import { attachPet } from "./pet-dom.js";
-const pet = attachPet();          // attachPet({ skin: "cat", perches: "button,.card" })
-```
+## 4. Tune where he stands
 
-Guard the start so a problem in the pet can never take the app down: wrap it in the app's
-usual error handling and log instead of raising. The pet must not steal focus, change the
-app's layout, or block clicks anywhere but on its own body -- the adapters are built that
-way; keep it so if you edit them.
-
-### 5. Make it optional
-
-Give the user a way to turn it off that fits the app: a checkbox or menu item in existing
-settings if there are settings, otherwise an environment variable (`APPNAME_PET=0`) read
-where you attach it. Ask the user whether it should start on or off if they have not said.
-
-### 6. Wire the app's moods (this is what makes it feel native)
-
-Find two to four real events in the app and connect them. Look for places that already
-show a message, finish a job, or report an error:
-
-| App event | Call |
-| --- | --- |
-| something succeeded (saved, built, sent, test passed) | `pet.pet.cheer()` or `pet.pet.feel("happy", 3)` |
-| an error or failure | `pet.pet.feel("angry", 6)` -- or `"sad"` if it is a loss rather than a fault |
-| a long job starts / ends | `pet.pet.thinking = True` / `False` (three dots over its head) |
-| a dialog or popup opens | `pet.pet.startle()` (the Qt adapter does this by itself) |
-
-(`pet.pet` in Python adapters, `pet.core` on the web.) Don't wire every event; a pet that
-reacts to everything is noise.
-
-### 7. Tune where it stands
-
-The defaults treat buttons, inputs, lists, progress bars, labels and similar as perches.
-Pass `perches=` (widget classes, class names, a CSS selector, or a predicate) when the app
-needs something different -- for example, exclude a full-window text editor whose top edge
-is just under the toolbar, or add the app's own card/panel class. Each adapter exports its
-defaults as `DEFAULT_PERCHES`, so "the defaults but not the editor" is one line:
+Buttons, inputs, lists, progress bars, labels and similar are perches; anything too close to the
+top for his head is skipped. Pass `perches=` (widget classes, Tk class names, a CSS selector, or a
+predicate) when the app needs something else, such as leaving out a full-window editor:
 
 ```python
-from .desktop_pet.tk import DEFAULT_PERCHES, TkPet
-pet = TkPet(root, perches=DEFAULT_PERCHES - {"Text"})                       # Tk: class names
-pet = WindowPet(win, perches=lambda w: isinstance(w, DEFAULT_PERCHES) and w is not editor)  # Qt
+from desktop_pet.tk import DEFAULT_PERCHES
+pet = attach(root, perches=DEFAULT_PERCHES - {"Text"})                            # Tk: class names
+from desktop_pet.qt import DEFAULT_PERCHES
+pet = attach(win, perches=lambda w: isinstance(w, DEFAULT_PERCHES) and w is not editor)   # Qt, GTK
 ```
 
-### 8. Prove it works
+```html
+<script src="desktop-pet.js" data-perches="button,.card" data-skin="chef"></script>
+```
 
-Run the app and look -- a screenshot is the evidence, not a guess:
+## 5. Prove it works
+
+Run the app and look. A screenshot is the evidence, not a guess:
 
 - Qt: `QT_QPA_PLATFORM=offscreen` and `window.grab().save("pet.png")` after a few seconds.
-- Tk / GTK on Linux without a display: run it under `xvfb-run -a`, and take the
-  screenshot with ImageMagick (`import -window root pet.png`) or the toolkit's own snapshot.
-- Web: open the page in a browser (Playwright if headless) and screenshot.
+- Tk, GTK or the companion on Linux without a display: under `xvfb-run -a`, with
+  ImageMagick's `import -window root pet.png`.
+- Web: open the page (Playwright if headless) and screenshot.
 
-Check three things and report them: the pet landed on a real widget (`pet.pet.ledge.key`
-is that widget), a click beside the pet still reaches the app, and a press on the pet
-picks it up. If the app has a test suite and a headless way to run its UI, add a test for
-the first two; `references/core-api.md` ends with how.
+Check and report three things: he landed on a real widget (`pet.pet.ledge.key` is that widget), a
+click beside him still reaches the app, and a press on him picks him up. If the app has a UI test
+suite, add a test for the first two; `references/core-api.md` ends with how.
 
-## Customising
+He must not steal focus, change the layout, or block clicks anywhere but on his own body. The
+adapters are built that way; keep it so if you edit them.
 
-- **Skins** live in `core.py` / `pet-core.js`: rows of letters, a palette, a face function.
-  Add one by copying `CAT` and redrawing the rows; `stalks=True` makes it creep before
-  pouncing, `outline=True` gives it a light edge on dark themes.
-- **Everyday acts** are always on: grooming, stretching, chasing its tail, a fly, a sneeze,
-  sitting, sawing a plank -- and, for the cat, "oops" (a pink thong, seen from behind). Five
-  quick clicks on it and it is fed up and says so in a bubble (`Skin.fed_up`); in Qt a
-  right-click on it opens the skin menu.
-- **Acts** are optional skits it performs now and then. None are on by default; the GNSS
-  pack from OFIR (satellite fix, jamming, spoofing, 1PPS, cesium, holdover) is
-  `acts="gnss"`. For a themed app you can add one: a duration in the act table, its
-  behaviour in `_acting`, its drawing in `act_view` -- see `references/core-api.md`.
+## Drawing: new acts, props and costumes
 
-## Porting to another language
+Read `references/drawing.md` first: how he is drawn, what makes a small sprite read, and the steps
+for an act, a prop or a costume. The short of it: edit `assets/python/desktop_pet/amir/`, look at
+it with `scripts/preview_skin.py` (film strips and GIFs, no app needed), then run
+`scripts/rig_to_js.py`, `scripts/make_trace.py` and `scripts/bundle_js.py`, which bring the
+JavaScript, the reference trace and the one-file script up to date. Never edit the generated
+JavaScript by hand.
 
-If the app is C++, Rust, Java, Dart, C#... port `core.py` rather than re-inventing the
-behaviour, and prove the port against `assets/reference_trace.json` -- a scripted world
-with the expected state after each of 4,800 steps, for two skins. `references/porting.md`
-walks through it; `scripts/check_js_core.mjs` is a complete replay check to translate.
+## How it works
+
+Every frame the adapter calls `pet.step(dt, ledges, cursor, bounds)`, then draws `frame(pet)` (rows
+of palette letters), `act_view(pet)` and `pet.particles`, and turns presses on his body into
+`grab()`, `drag_to()` and `throw()`. That is the whole contract; `references/core-api.md` has it in
+full. The core has no dependencies, and the Python and JavaScript ones are proved to behave the
+same, step for step, by `assets/reference_trace.json`.
+
+Optional skits for a themed app come as act packs: `attach(window, acts="gnss")` turns on the ones
+from OFIR (satellite fix, jamming, spoofing, 1PPS, cesium, holdover).

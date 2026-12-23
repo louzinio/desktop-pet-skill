@@ -1,7 +1,7 @@
 {
   "name": "desktop-pet",
-  "description": "A pixel pet (Clawd, or the cat Amir Latex) that lives on your app's buttons and fields -- added to any Qt, Tk, GTK, web or Electron app, or ported to any other toolkit.",
-  "version": "1.0.0",
+  "description": "Amir Latex, an animated pixel cat with dozens of acts and 14 costumes, living on your app's buttons and fields -- one line in Qt, Tk, GTK, web and Electron apps, and a companion beside any other.",
+  "version": "2.0.0",
   "author": {
     "name": "Yonatan Louzon"
   }

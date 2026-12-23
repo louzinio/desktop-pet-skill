@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Latex V2 playground</title>
+  <style>
+    :root { --page: #efe9df; --ink: #16161c; --line: #cfc5b4; --key: #fffdf8; --on: #d8453e; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: var(--page); color: var(--ink); font: 14px/1.4 ui-monospace, Menlo, Consolas, monospace; }
+    body.night { --page: #1d1f27; --ink: #ece7dc; --line: #3b3f4d; --key: #282b36; }
+    main { max-width: 940px; margin: 0 auto; padding: 16px; }
+    #stage { height: 250px; position: sticky; top: 0; z-index: 1; background: var(--page); border-bottom: 1px solid var(--line); }
+    .shelf { position: absolute; height: 14px; background: #c48a4e; border-top: 4px solid #e6b980; border-bottom: 4px solid #8a5a30; }
+    h2 { font-size: 13px; margin: 18px 0 8px; }
+    .keys { display: flex; flex-wrap: wrap; gap: 6px; }
+    .keys button { font: inherit; color: inherit; background: var(--key); border: 1px solid var(--line); padding: 7px 10px; cursor: pointer; min-height: 36px; }
+    .keys button:hover { border-color: var(--ink); }
+    .keys button:focus-visible { outline: 2px solid var(--on); outline-offset: 1px; }
+    .keys button[aria-pressed=true] { background: var(--ink); color: var(--page); }
+  </style>
+</head>
+<body>
+  <main>
+    <div id="stage">
+      <div class="shelf" data-pet-perch style="left: 4%; top: 150px; width: 34%"></div>
+      <div class="shelf" data-pet-perch style="left: 46%; top: 215px; width: 50%"></div>
+    </div>
+    <h2>Costume</h2><div class="keys" id="skins"></div>
+    <h2>Mood</h2><div class="keys" id="moods"></div>
+    <h2>Act</h2><div class="keys" id="acts"></div>
+    <p>Pick him up and throw him. Right-click him for his wardrobe. Leave him alone and see what he does.</p>
+  </main>
+  <script src="../../skills/desktop-pet/assets/js/desktop-pet.js" data-manual></script>
+  <script>
+    const pet = DesktopPet.attachPet({ perches: "[data-pet-perch]", dark: false, onSkin: mark });
+    window.pet = pet;
+    const key = (box, text, run) => {
+      const button = document.createElement("button");
+      button.textContent = text;
+      button.addEventListener("click", run);
+      document.getElementById(box).append(button);
+      return button;
+    };
+    const skins = Object.values(DesktopPet.SKINS).map((skin) => [skin.key, key("skins", skin.name, () => { pet.setSkin(skin.key); mark(skin.key); })]);
+    function mark(worn) { for (const [name, button] of skins) button.setAttribute("aria-pressed", String(name === worn)); }
+    mark("amir");
+    key("moods", "happy", () => pet.core.feel("happy", 4));
+    key("moods", "sad", () => pet.core.feel("sad", 5));
+    key("moods", "angry", () => pet.core.feel("angry", 5));
+    key("moods", "thinking", () => { pet.core.thinking = !pet.core.thinking; });
+    key("moods", "says hi", () => pet.core.tell("Hi there!"));
+    key("moods", "sleep", () => { if (pet.core.ledge) { pet.core.mood = "sleep"; } });
+    key("moods", "dark page", () => { const night = document.body.classList.toggle("night"); pet.setDark(night); });
+    // He may be in the air or busy: ask again until he does it. Some acts need a free edge, and the
+    // floor has none, so from there he is put back on a shelf.
+    let asking = null;
+    const ask = (act) => {
+      clearInterval(asking);
+      const { core } = pet;
+      const until = Date.now() + 6000;
+      if (core.mood === "act") core.endAct();
+      if (core.mood === "sleep") core.startle();
+      asking = setInterval(() => {
+        if (core.perform(act) || Date.now() > until) clearInterval(asking);
+        else if (core.ledge && core.ledge.key === null) {
+          const shelf = document.querySelectorAll(".shelf")[1].getBoundingClientRect();
+          core.grab();
+          core.dragTo(shelf.left + shelf.width / 2, shelf.top - 20);
+          core.throw(0, 0);
+        }
+      }, 100);
+    };
+    const { acts } = DesktopPet.AMIR;
+    for (const act of [...Object.keys(DesktopPet.EVERYDAY_ACTS), ...Object.keys(acts)]) key("acts", act, () => ask(act));
+  </script>
+</body>
+</html>

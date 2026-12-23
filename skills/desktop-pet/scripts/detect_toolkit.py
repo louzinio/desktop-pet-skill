@@ -117,7 +117,7 @@ def scan(root: Path) -> dict:
         "toolkits": [
             {"toolkit": name, "files": len(evidence[name]), "evidence": evidence[name][:5],
              "main_window_candidates": sorted(windows.get(name, []), key=_test_last)[:8],
-             "adapter": ADAPTERS.get(name, "port: see references/toolkits.md, then references/porting.md")}
+             "adapter": ADAPTERS.get(name, "the companion (python -m desktop_pet), or a port: see references/toolkits.md")}
             for name in ranked
         ],
     }

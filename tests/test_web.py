@@ -87,3 +87,35 @@ def test_clicked_five_times_fast_it_says_its_line(page):
         page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     assert page.evaluate("window.pet.core.speech") == page.evaluate("window.pet.core.skin.fedUp")
     assert page.evaluate("window.clicks") == []
+
+
+def test_a_right_click_on_him_opens_his_wardrobe(page):
+    _landed_on(page, "#save")
+    page.evaluate("window.pet.core.mood = 'idle'; window.pet.core.timer = 60")
+    box = page.locator("[data-desktop-pet=body]").bounding_box()
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, button="right")
+    page.click("[data-desktop-pet=menu] [data-desktop-pet=astronaut]")
+    assert page.evaluate("window.pet.core.skin.key") == "astronaut"
+    assert page.locator("[data-desktop-pet=menu]").count() == 0
+    assert page.evaluate("window.clicks") == []
+
+
+def test_one_script_tag_on_a_plain_file_is_enough(tmp_path):
+    """No server, no modules, no build: a page opened from the disk."""
+    script = ROOT / "skills" / "desktop-pet" / "assets" / "js" / "desktop-pet.js"
+    (tmp_path / "desktop-pet.js").write_bytes(script.read_bytes())
+    (tmp_path / "index.html").write_text(
+        '<!doctype html><body><button style="position:absolute;left:200px;top:300px;width:200px">Save</button>'
+        '<script src="desktop-pet.js" data-skin="chef"></script></body>', encoding="utf-8")
+    with playwright.sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH") or None)
+        page = browser.new_page(viewport={"width": 600, "height": 500})
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto((tmp_path / "index.html").as_uri())
+        page.wait_for_function("window.desktopPet?.core.ledge")
+        assert page.evaluate("desktopPet.core.skin.key") == "chef"
+        page.evaluate("desktopPet.core.feel('angry', 2); desktopPet.core.tell('Hi')")
+        assert page.evaluate("typeof DesktopPet.attachPet") == "function"
+        assert errors == []
+        browser.close()

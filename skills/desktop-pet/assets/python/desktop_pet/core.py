@@ -10,9 +10,11 @@ from __future__ import annotations
 import math
 import random
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Protocol
+
+from . import amir
 
 GRAVITY = 2200.0
 WALK_SPEED = 70.0
@@ -72,6 +74,10 @@ POKE_WINDOW_S = 2.0
 """This many clicks on it within this many seconds, and it has had enough."""
 SPEECH_S = 3.5
 EVERYDAY_CHANCE = 0.2
+ERRANDS: dict[str, float] = {"mug": 40.0, "hang": 14.0}
+"""Acts that need an edge with nothing beyond it, and how far from it (px) they are done:
+asked for one, the pet walks there first."""
+EDGE_ROOM = 48.0
 DIZZY_SPEED = 1500.0
 """A landing faster than this - thrown, not jumped - leaves it seeing stars."""
 DIZZY_S = 1.8
@@ -173,7 +179,7 @@ class Pet:
     feeling_left: float = 0.0
     _beat: float = 0.0
     particles: list[Particle] = field(default_factory=list)
-    skin: Skin = field(default_factory=lambda: CLAWD)
+    skin: Skin = field(default_factory=lambda: AMIR)
     _next_blink: float = 3.0
     _cursor: tuple[float, float] = (0.0, 0.0)
     _cursor_still: float = 0.0
@@ -199,6 +205,22 @@ class Pet:
     """A line in a bubble over its head, for ``speech_left`` seconds."""
     speech_left: float = 0.0
     _pokes: list[float] = field(default_factory=list)
+    errand: tuple[str, int] | None = None
+    """The act it is walking to an edge for, and which way that edge is."""
+    edge: tuple[float, float] | None = None
+    """The corner it is hanging from, during a "hang"."""
+    _bounds: Bounds | None = None
+    _rig: amir.Rig | None = None
+
+    @property
+    def rig(self) -> amir.Rig | None:
+        """The puppet that draws it, for a skin that has one."""
+        if self.skin.rig is None:
+            return None
+        if self._rig is None:
+            self._rig = self.skin.rig()
+        self._rig.wear(self.skin.costume)
+        return self._rig
 
     @property
     def facing_away(self) -> bool:
@@ -319,6 +341,11 @@ class Pet:
             self.dizzy = max(0.0, self.dizzy - dt)
         if self.mood is not Mood.ACT:
             self.act = None
+        if self.mood is not Mood.WALK or self.emotion is not None:
+            self.errand = None
+        self._bounds = bounds
+        # A widget too close to the top would leave its head outside the window. The floor has no key.
+        ledges = [ledge for ledge in ledges if ledge.key is None or ledge.y - self.skin.height >= bounds.top]
 
         handler = {
             Mood.IDLE: self._grounded,
@@ -333,6 +360,8 @@ class Pet:
         }[self.mood]
         handler(dt, ledges)
         self._keep_inside(bounds, ledges)
+        if self.rig is not None:
+            self.rig.step(dt, self)
 
     def grab(self) -> None:
         self.mood = Mood.HELD
@@ -359,6 +388,10 @@ class Pet:
             self.mood = Mood.AIR
             self.ledge = None
 
+    def tell(self, text: str, seconds: float = SPEECH_S) -> None:
+        """Says something, in a bubble over its head."""
+        self.speech, self.speech_left = text, seconds
+
     def poke(self) -> None:
         """A click on it. One too many, too fast, and it is fed up - cross,
         and tells you so."""
@@ -366,7 +399,7 @@ class Pet:
         if len(self._pokes) < POKES_TO_FUME:
             return
         self._pokes = []
-        self.speech, self.speech_left = self.skin.fed_up, SPEECH_S
+        self.tell(self.skin.fed_up)
         self.feel("angry", SPEECH_S)
 
     def watch(self, x: float, y: float, seconds: float = 1.5) -> None:
@@ -382,25 +415,78 @@ class Pet:
         self._leave(0.0, -330.0)
 
     def perform(self, act: str) -> bool:
-        known = act in self.acts or act in REACTIONS or act in EVERYDAY_ACTS
-        if act == "oops" and self.skin.back is None:
+        known = act in self.acts or act in REACTIONS or act in EVERYDAY_ACTS or act in self.skin.acts
+        if act == "oops" and not self.skin.has_back:
             return False  # nothing to see from behind
         if not known or self.ledge is None or self.mood not in (Mood.IDLE, Mood.WALK, Mood.LAND):
             return False
+        if act in ERRANDS:
+            return self._set_out(act)
+        self._begin(act)
+        return True
+
+    def _begin(self, act: str) -> None:
         self.act, self.act_time, self._act_beat = act, 0.0, 0.0
         self.mood = Mood.ACT
         self.vx = 0.0
         if act == "wave":
             self._say("hi")
-        return True
+
+    def _set_out(self, act: str) -> bool:
+        """Off to an edge to do ``act`` there - if there is one with room beyond it."""
+        for side in (self.facing, -self.facing):
+            spot = self._spot(act, side)
+            if spot is None:
+                continue
+            if abs(spot - self.x) < 3.0:
+                self.x, self.facing = spot, side
+                self._begin(act)
+            else:
+                self.errand = (act, side)
+                self.mood = Mood.WALK
+                self.facing = 1 if spot > self.x else -1
+            return True
+        return False
+
+    def _spot(self, act: str, side: int) -> float | None:
+        ledge, bounds = self.ledge, self._bounds
+        if ledge is None or bounds is None:
+            return None
+        edge = ledge.right if side > 0 else ledge.left
+        spot = edge - side * ERRANDS[act]
+        beyond = edge + side * EDGE_ROOM
+        if not bounds.left <= beyond <= bounds.right or not ledge.left + EDGE_MARGIN <= spot <= ledge.right - EDGE_MARGIN:
+            return None
+        if act == "hang" and ledge.y + amir.HANG_DROP > bounds.bottom:
+            return None
+        return spot
 
     def _end_act(self) -> None:
         self.act = None
+        self.edge = None
         self.mood = Mood.IDLE
         self.timer = self.rng.uniform(0.8, 2.0)
 
+    def _hold_on(self, ledges: list[Ledge]) -> bool:
+        """The ground of a "hang": over the edge, down, and back up, wherever the edge goes."""
+        ledge = self._refresh(self.ledge, ledges)
+        if ledge is None:
+            self.edge = None
+            self._leave(0.0, 0.0)
+            return False
+        self.ledge = ledge
+        t, side = self.act_time, self.facing
+        corner = ledge.right if side > 0 else ledge.left
+        back = amir.HANG_UNTIL
+        out = amir.between(t, 0.5, 0.75) - amir.between(t, back + 0.35, back + 0.7)
+        down = amir.between(t, 0.6, 0.9) - amir.between(t, back, back + 0.5)
+        self.edge = (corner, ledge.y)
+        self.x = corner + side * (out * (ERRANDS["hang"] + amir.HANG_OUT) - ERRANDS["hang"])
+        self.y = ledge.y + down * amir.HANG_DROP
+        return True
+
     def _acting(self, dt: float, ledges: list[Ledge]) -> None:
-        if not self._stand(ledges):
+        if not (self._hold_on(ledges) if self.act == "hang" else self._stand(ledges)):
             return
         before = self.act_time
         self.act_time += dt
@@ -497,7 +583,18 @@ class Pet:
             if reached(SAW_UNTIL):
                 self.particles.append(Particle("puff", plank_x, plank_y, 0.0, -20.0, 0.5))
                 self._say("heart")
-        if t >= self.acts.get(act, REACTIONS.get(act, EVERYDAY_ACTS.get(act, 0.0))):
+        elif act in amir.ROLLS and self.skin.rig is not None:
+            speed, start, stop = amir.ROLLS[act]
+            rolling = amir.between(t, start, start + 0.3) - amir.between(t, stop, stop + 0.3)
+            self.x += self.facing * speed * rolling * dt
+            left, right = self.ledge.left + EDGE_MARGIN, self.ledge.right - EDGE_MARGIN
+            if (self.x >= right and self.facing > 0) or (self.x <= left and self.facing < 0):
+                self.x = max(left, min(right, self.x))
+                self.facing = -self.facing
+        for moment, mark in self.skin.cues.get(act, ()):
+            if reached(moment):
+                self._say(mark)
+        if t >= self.acts.get(act, REACTIONS.get(act, EVERYDAY_ACTS.get(act, self.skin.acts.get(act, 0.0)))):
             self._end_act()
 
     def feel(self, emotion: str, seconds: float) -> None:
@@ -618,6 +715,16 @@ class Pet:
             self.walk_phase += dt * 9.0
             self.x += self.facing * WALK_SPEED * _PACE.get(self.emotion, 1.0) * dt
             ledge = self.ledge
+            if self.errand is not None:
+                act, side = self.errand
+                spot = self._spot(act, side)
+                if spot is None:
+                    self.errand = None
+                elif (spot - self.x) * self.facing <= 0.0:
+                    self.errand = None
+                    self.x, self.facing = spot, side
+                    self._begin(act)
+                return
             if self.x <= ledge.left + EDGE_MARGIN or self.x >= ledge.right - EDGE_MARGIN:
                 self._at_edge(ledge)
                 if self.mood is Mood.AIR:
@@ -669,12 +776,13 @@ class Pet:
         if self.emotion is None and self.rng.random() < LOOK_CHANCE:
             self.perform("look")
             return
-        if self.emotion is None and self.rng.random() < EVERYDAY_CHANCE:
+        if self.emotion is None and self.rng.random() < self.skin.lively:
             choices = [act for act in EVERYDAY_ACTS
-                       if act != self._last_act and (act != "oops" or self.skin.back is not None)]
-            self.perform(self.rng.choice(choices))
-            self._last_act = self.act
-            if self.act is not None:
+                       if act != self._last_act and (act != "oops" or self.skin.has_back)]
+            choices += [act for act in self.skin.picks if act != self._last_act]
+            chosen = self.rng.choice(choices)
+            if self.perform(chosen):
+                self._last_act = chosen
                 return
         if self.emotion is None and self.rng.random() < ACT_CHANCE:
             choices = [act for act in self.acts if act != self._last_act]
@@ -876,53 +984,7 @@ def ballistic(start: tuple[float, float], target: tuple[float, float], lift: flo
 
 PIXEL = 4
 
-BODY = (
-    "..oooooooooooo..",
-    "..oooooooooooo..",
-    "..oooooooooooo..",
-    "..oooooooooooo..",
-    "oooooooooooooooo",
-    "..oooooooooooo..",
-    "..oooooooooooo..",
-)
-ARMS_UP = (
-    "..oooooooooooo..",
-    "..oooooooooooo..",
-    "o.oooooooooooo.o",
-    "oooooooooooooooo",
-    "..oooooooooooo..",
-    "..oooooooooooo..",
-    "..oooooooooooo..",
-)
-LEGS = {
-    "stand": ("...d.d....d.d...", "...d.d....d.d..."),
-    "walk_a": ("...d.d....d.d...", "...d......d....."),
-    "walk_b": ("...d.d....d.d...", ".....d......d..."),
-    "tuck": ("...d.d....d.d...", "................"),
-    "dangle": ("..d..d....d..d..", ".d....d..d....d."),
-}
-SAD_BODY = (
-    "..oooooooooooo..",
-    "..oooooooooooo..",
-    "..oooooooooooo..",
-    "..oooooooooooo..",
-    "..oooooooooooo..",
-    "oooooooooooooooo",
-    "..oooooooooooo..",
-)
-EYE_COLUMNS = (4, 11)
 _PACE = {"sad": 0.45, "angry": 1.8}
-_BROWS = {"sad": (1, -1), "angry": (-1, 1)}
-
-
-def _clawd_face(rows: list[list[str]], pet: Pet) -> None:
-    shift = 0 if pet.expression in _BROWS else pet.look()
-    for column, brow in zip(EYE_COLUMNS, _BROWS.get(pet.expression, (0, 0)), strict=True):
-        x = column + shift
-        rows[3][x] = "k"
-        if not pet.eyes_closed:
-            rows[2][x + brow] = "k"
-
 
 CAT_BODY = (
     ".K..........K.",
@@ -1039,42 +1101,52 @@ class Skin:
     """The body from behind, no face - without one, no "oops"."""
     fed_up: str = "Hey! Stop poking me!"
     """What it says when clicked once too often, too fast."""
+    pixel: int = PIXEL
+    """The side of one cell of ``frame``, in px."""
+    rig: Callable[[], amir.Rig] | None = None
+    """Makes the puppet that draws it; the drawn bodies above are then left empty."""
+    costume: amir.Costume | None = None
+    """What the rig wears."""
+    size: tuple[int, int] | None = None
+    """Columns and rows of the body itself, for a rig, whose frame has room round it."""
+    acts: dict[str, float] = field(default_factory=dict)
+    """Everyday acts of its own, besides ``EVERYDAY_ACTS``."""
+    cues: dict[str, tuple[tuple[float, str], ...]] = field(default_factory=dict)
+    """Marks over its head during those acts: when, and which."""
+    picks: tuple[str, ...] = ()
+    """Which of ``acts`` it does unasked; one named twice comes up twice as often."""
+    lively: float = EVERYDAY_CHANCE
+    """How often, when deciding what to do, it picks an everyday act."""
+    hold: float = 0.45
+    """How high it holds what it works on, as a share of its height."""
+
+    @property
+    def has_back(self) -> bool:
+        return self.back is not None or self.rig is not None
 
     @property
     def columns(self) -> int:
-        return len(self.body[0])
+        return self.size[0] if self.size is not None else len(self.body[0])
 
     @property
     def rows(self) -> int:
-        return len(self.body) + 2
+        return self.size[1] if self.size is not None else len(self.body) + 2
 
     @property
     def height(self) -> float:
-        return self.rows * PIXEL
+        return self.rows * self.pixel
 
     @property
     def width(self) -> float:
-        return self.columns * PIXEL
+        return self.columns * self.pixel
 
     def offset(self, row: float, column: float) -> tuple[float, float]:
-        return (column + 0.5 - self.columns / 2) * PIXEL, -(self.rows - row) * PIXEL
+        return (column + 0.5 - self.columns / 2) * self.pixel, -(self.rows - row) * self.pixel
 
 
-CLAWD = Skin(
-    key="clawd",
-    name="Clawd",
-    body=BODY,
-    arms_up=ARMS_UP,
-    sad_body=SAD_BODY,
-    legs=LEGS,
-    face=_clawd_face,
-    palette={"o": "#D97757", "r": "#C8432B", "d": "#B4583A", "k": "#1E1E1E"},
-    angry={"o": "r"},
-    tears=((3.5, 4.0), (3.5, 11.0)),
-)
 CAT = Skin(
     key="cat",
-    name="Amir Latex",
+    name="Latex OG",
     body=CAT_BODY,
     arms_up=CAT_ARMS_UP,
     sad_body=CAT_SAD_BODY,
@@ -1094,15 +1166,74 @@ CAT = Skin(
     back=CAT_BACK,
     fed_up="אין לי מפתח לשירותים פה!",
 )
-SKINS: dict[str, Skin] = {skin.key: skin for skin in (CLAWD, CAT)}
+AMIR = Skin(
+    key="amir",
+    name="Latex V2",
+    body=(),
+    arms_up=(),
+    sad_body=(),
+    legs={},
+    face=lambda rows, pet: None,
+    palette=amir.PALETTE,
+    angry=amir.ANGRY,
+    tears=((12.0, 6.0), (12.0, 21.0)),
+    outline=True,
+    stalks=True,
+    fed_up=CAT.fed_up,
+    pixel=2,
+    rig=amir.Rig,
+    size=(28, 30),
+    acts={**amir.ACTS, **amir.COSTUME_ACTS},
+    cues=amir.CUES,
+    picks=(*amir.ACTS, *amir.LOVES),
+    lively=0.45,
+    hold=0.2,
+)
+"""The same cat, finely drawn and fully animated: see amir/."""
+COSTUMES: tuple[Skin, ...] = tuple(
+    replace(AMIR, key=key, name=costume.name, costume=costume, picks=AMIR.picks + costume.loves * 6)
+    for key, costume in amir.COSTUMES.items()
+)
+"""Him again, dressed up: each one is a skin, and he changes into it in a puff of smoke."""
+SKINS: dict[str, Skin] = {skin.key: skin for skin in (AMIR, CAT, *COSTUMES)}
 
 
 def skin_named(key: str) -> Skin:
-    return SKINS.get(key, CLAWD)
+    """By key: "amir", "cat", or a costume. Anything unknown is him as he is."""
+    return SKINS.get(key, AMIR)
+
+
+def cells(pet: Pet, x: float, feet: float) -> tuple[float, float, float, float]:
+    """Where to draw ``frame(pet)`` with its feet at (x, feet): the left and top of the first
+    cell, and how wide and tall a cell is. A drawn body squashes and breathes by its cells; a
+    rig does it with its knees, so its cells stay whole pixels, on whole pixels."""
+    rows, pixel = frame(pet), pet.skin.pixel
+    if pet.skin.rig is not None:
+        return (math.floor(x + 0.5) - len(rows[0]) * pixel / 2, math.floor(feet + 0.5) - len(rows) * pixel,
+                float(pixel), float(pixel))
+    squash = pet.squash + pet.breathing
+    across, down = pixel * (1.0 + squash), pixel * (1.0 - squash)
+    return x - len(rows[0]) * across / 2, feet - len(rows) * down, across, down
+
+
+def runs(rows: list[str]) -> list[tuple[int, int, int, str]]:
+    """The same picture as strips - row, first column, length, letter - which draw far faster
+    than cell by cell. Transparent cells are left out."""
+    out = []
+    for r, row in enumerate(rows):
+        start = 0
+        for c in range(1, len(row) + 1):
+            if c == len(row) or row[c] != row[start]:
+                if row[start] != ".":
+                    out.append((r, start, c - start, row[start]))
+                start = c
+    return out
 
 
 def frame(pet: Pet) -> list[str]:
     skin = pet.skin
+    if pet.rig is not None:
+        return pet.rig.rows
     if pet.facing_away and skin.back is not None:
         rows = [list(row) for row in skin.back]
         rows.extend(list(row) for row in skin.legs["stand"])
@@ -1156,6 +1287,8 @@ PROPS: dict[str, tuple[tuple[str, ...], dict[str, str]]] = {
     "saw": (("hhh.........", "hhbbbbbbbbbb", "hh.t.t.t.t.t"),
             {"h": "#B5482F", "b": "#C9CED6", "t": "#8A929E"}),
 }
+PROPS["mug"] = (("rrrrr.", "rwwrrr", "rwwr.r", "rrrrrr", "rrrrr."), {"r": "#D8453E", "w": "#F7D9D2"})
+PROPS["mug_left"] = (tuple(row[::-1] for row in PROPS["mug"][0]), PROPS["mug"][1])
 PROPS["saw_left"] = (tuple(row[::-1] for row in PROPS["saw"][0]), PROPS["saw"][1])
 """The saw held from the other side: handle towards the cat either way."""
 
@@ -1183,7 +1316,7 @@ def saw_plank_at(pet: Pet) -> tuple[float, float]:
     """Where the plank of a "saw" act is, from the feet: lifted off the floor
     to its paws, on the side it faces."""
     lift = min(1.0, pet.act_time / SAW_FROM)
-    return pet.facing * 30.0, -4.0 - lift * (pet.skin.height * 0.45 - 4.0)
+    return pet.facing * 30.0, -4.0 - lift * (pet.skin.height * pet.skin.hold - 4.0)
 
 
 def ghost_offset(t: float) -> float:
@@ -1217,6 +1350,9 @@ def act_view(pet: Pet) -> ActView:
             seed = int(t * 12)
             view.noise = seed
             view.shift = {row: (seed * (row + 3)) % 5 - 2 for row in (2, 3, 5, 6)}
+            if pet.rig is not None:  # finer rows, and room above the head
+                first = len(frame(pet)) - pet.skin.rows
+                view.shift = {first + row * 3 + i: 2 * by for row, by in view.shift.items() for i in range(3)}
             view.labels.append(("JAMMED", 0.0, top - 22, "bad"))
     elif act == "spoof":
         if 0.4 <= t < 2.4:
@@ -1250,4 +1386,8 @@ def act_view(pet: Pet) -> ActView:
             drop = min(-4.0, y + 160.0 * fall * fall)
             for side in (-1, 1):
                 view.props.append(("half_plank", x + side * (9.0 + 25.0 * fall), drop, 1.0))
+    elif act == "mug":
+        x, y, solid = amir.mug_at(t)
+        if solid > 0.0:
+            view.props.append(("mug" if pet.facing > 0 else "mug_left", pet.facing * x, y, solid))
     return view

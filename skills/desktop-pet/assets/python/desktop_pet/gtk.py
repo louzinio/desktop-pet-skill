@@ -24,7 +24,19 @@ gi.require_version("Pango", "1.0")
 gi.require_version("PangoCairo", "1.0")
 from gi.repository import Gdk, GLib, Gtk, Pango, PangoCairo  # noqa: E402
 
-from .core import GNSS_ACTS, PIXEL, PROPS, Bounds, Ledge, Pet, act_view, frame, skin_named  # noqa: E402
+from .core import (  # noqa: E402
+    GNSS_ACTS,
+    PROPS,
+    SKINS,
+    Bounds,
+    Ledge,
+    Pet,
+    act_view,
+    cells,
+    frame,
+    runs,
+    skin_named,
+)
 
 FRAME_MS = 16
 PERCH_REFRESH_S = 0.5
@@ -54,9 +66,11 @@ def _rgb(colour: str) -> tuple[float, float, float]:
 
 
 class GtkPet:
-    def __init__(self, window: Gtk.Window, skin: str = "clawd", acts: dict | str | None = None,
-                 perches: Iterable[type] | Callable | None = None) -> None:
+    def __init__(self, window: Gtk.Window, skin: str = "amir", acts: dict | str | None = None,
+                 perches: Iterable[type] | Callable | None = None,
+                 on_skin: Callable[[str], None] | None = None) -> None:
         self.window = window
+        self._on_skin = on_skin
         self.pet = Pet(0.0, 0.0)
         self.pet.skin = skin_named(skin)
         self.pet.acts = dict(GNSS_ACTS if acts == "gnss" else (acts or {}))
@@ -100,6 +114,24 @@ class GtkPet:
 
     def set_skin(self, key: str) -> None:
         self.pet.skin = skin_named(key)
+
+    def skin_menu(self) -> Gtk.Menu:
+        menu = Gtk.Menu(attach_widget=self.area)
+        for place, skin in enumerate(SKINS.values()):
+            if place == 2:  # his two selves, then his clothes
+                menu.append(Gtk.SeparatorMenuItem())
+            item = Gtk.CheckMenuItem(label=skin.name, active=skin is self.pet.skin, draw_as_radio=True)
+            item.connect("activate", lambda _item, key=skin.key: self._chose(key))
+            menu.append(item)
+        menu.show_all()
+        return menu
+
+    def _chose(self, key: str) -> None:
+        if key != self.pet.skin.key:
+            self.set_skin(key)
+            self.pet.cheer()
+            if self._on_skin is not None:
+                self._on_skin(key)
 
     # -- each frame ------------------------------------------------------------------------
 
@@ -179,20 +211,15 @@ class GtkPet:
 
     def _draw(self, _area, context) -> bool:
         pet = self.pet
-        rows = frame(pet)
         palette = pet.skin.palette
-        squash = pet.squash + pet.breathing
-        across = PIXEL * (1.0 + squash)
-        down = PIXEL * (1.0 - squash)
-        left = pet.x - len(rows[0]) * across / 2
-        top = pet.y - len(rows) * down
-        for r, row in enumerate(rows):
-            for c, cell in enumerate(row):
-                if cell in palette:
-                    context.set_source_rgb(*_rgb(palette[cell]))
-                    context.rectangle(left + c * across, top + r * down, across + 0.5, down + 0.5)
-                    context.fill()
+        left, top, across, down = cells(pet, pet.x, pet.y)
+        bleed = 0.0 if pet.skin.rig is not None else 0.5  # squashed cells overlap, to leave no hairlines
         view = act_view(pet)
+        for r, c, n, cell in runs(frame(pet)):
+            if cell in palette:
+                context.set_source_rgb(*_rgb(palette[cell]))
+                context.rectangle(left + (c + view.shift.get(r, 0)) * across, top + r * down, n * across + bleed, down + bleed)
+                context.fill()
         for name, x, y, alpha in view.props:
             grid, colours = PROPS[name]
             prop_left = pet.x + x - len(grid[0]) * _PROP_PIXEL / 2
@@ -288,6 +315,9 @@ class GtkPet:
         return (float(placed[0]), float(placed[1])) if placed else (event.x, event.y)
 
     def _press(self, _area, event) -> bool:
+        if event.button == 3 and event.type == Gdk.EventType.BUTTON_PRESS:
+            self.skin_menu().popup_at_pointer(event)
+            return True
         if event.button != 1:
             return False
         if event.type == Gdk.EventType.BUTTON_PRESS:

@@ -1,4 +1,4 @@
-"""A small GTK 3 window with the pet in it:  python3 examples/gtk_app.py [--cat]"""
+"""A small GTK 3 window with the pet in it:  python3 examples/gtk_app.py [--skin chef]"""
 
 import sys
 from pathlib import Path
@@ -30,7 +30,7 @@ def main() -> None:
     window.add(box)
     window.show_all()
 
-    pet = GtkPet(window, skin="cat" if "--cat" in sys.argv else "clawd")
+    pet = GtkPet(window, skin=sys.argv[sys.argv.index("--skin") + 1] if "--skin" in sys.argv else "amir")
     pet.start()
     buttons["Save"].connect("clicked", lambda _b: pet.pet.cheer())
     buttons["Fail"].connect("clicked", lambda _b: pet.pet.feel("angry", 5))

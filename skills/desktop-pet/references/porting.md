@@ -13,8 +13,9 @@ such a port -- and prove it against `assets/reference_trace.json`.
   "ledge_sets": [[[left, right, y, key-or-null], ...], ...],
   "inputs": [{"dt": 0.0167, "cursor": [x, y], "ledges": 0, "events": [["grab"], ["drag_to", 300, 200]]}, ...],
   "scenarios": [
-    {"name": "clawd-with-acts", "seed": 1, "skin": "clawd", "acts": "gnss", "states": [...]},
-    {"name": "cat-without-acts", "seed": 7, "skin": "cat", "acts": null, "states": [...]}
+    {"name": "og-without-acts", "seed": 7, "skin": "cat", "acts": null, "states": [...]},
+    {"name": "v2-with-acts", "seed": 1, "skin": "amir", "acts": "gnss", "states": [...]},
+    {"name": "v2-every-act-and-costume", "seed": 3, "every": 20, "inputs": [...], "states": [...]}
   ]
 }
 ```
@@ -28,6 +29,15 @@ in the original), call `step(dt, ledges, cursor, bounds)`, and compare with `sta
 `x, y, vx, vy, mood, facing, act, emotion, ledge` (`[left, y]` or null), `particles`
 (`[kind, x, y]` each), `view` (`[number of props, label texts, ghost, bars, dots]`), and
 every tenth step `frame` (the rows). Numbers match within 1e-6 relative.
+
+The third scenario has inputs of its own, records only `every` 20th step, and has one more event,
+`wear`, which changes the skin. A puppet's picture is large, so most are recorded as `ink`, a
+fingerprint of the rows (see `ink` in `check_js_core.mjs`), and one in 800 steps in full.
+
+**Take it in two parts.** The core with the `cat` skin is about 1,000 lines and passes the first
+scenario alone: a pet that works. The puppet (`amir/`, about 3,000 lines) comes after. It is plain
+arithmetic on purpose, and `scripts/rig_to_js.py`, which writes the JavaScript from it, is a good
+start for another language: change what it prints, not the drawings.
 
 `scripts/check_js_core.mjs` does exactly this for JavaScript; translate it.
 
