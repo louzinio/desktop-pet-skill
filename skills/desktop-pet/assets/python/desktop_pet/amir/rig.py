@@ -74,6 +74,7 @@ class Rig(Stunts):
             self.poof = max(0.0, self.poof - dt)
             self.look.smoke = between(self.poof, 0.0, 0.3)
         self.look.twitch = pet.ear > 0.0
+        self.look.sore = pet.sore > 0.0
         self.pace, self.sway_speed = 16.0, 2.2
         target = self._target(pet)
         ease = 1.0 - math.exp(-self.pace * dt)
@@ -376,30 +377,179 @@ class Rig(Stunts):
                           lx=-6.0, rx=2.0, ta=2.0, tc=0.0, tt=24.0, tw=16.0)
 
     def _thrown(self, pet) -> Pose:
-        """A cat lands on its feet: over onto its back, legs in the air, then round again and
-        down with all four of them reaching for the ground."""
+        """A cat lands on its feet: over onto its back, pedalling at the air, then tucked in and
+        round again, and down with all four of them reaching for the ground."""
+        if pet.hurled:
+            return self._hurled(pet)
         look, u = self.look, pet.fall
         self.pace = 24.0
         look.eyes = "wide"
-        lift, kick = 0.0, 0.0
-        if pet.fall_s >= SPIN_MIN_S:
-            look.spin = 180.0 * between(u, 0.05, 0.38) + 180.0 * between(u, 0.48, 0.86)
-            if look.spin >= 360.0:
-                look.spin = 0.0
-            lift = SPIN_ROOM * (between(u, 0.0, 0.05) - between(u, 0.6, 0.95))
-            if u < 0.6:
-                look.mouth = "o"
-                kick = 2.0 * math.sin(self.clock * 26.0)
-        return self._pose(turn=1.0, hip=7.0, bx=-5.0, lean=9.0, hx=3.0, hy=-2.0, ax=1.0 + kick, ay=11.0, fx=2.0 - kick, fy=11.0,
-                          lx=-13.0 - kick, rx=-4.0 + kick, lift=lift, ta=60.0, tc=10.0, tw=14.0)
+        if pet.fall_s < SPIN_MIN_S:
+            return self._pose(turn=1.0, hip=7.0, bx=-5.0, lean=9.0, hx=3.0, hy=-2.0, ax=1.0, ay=11.0, fx=2.0, fy=11.0,
+                              lx=-13.0, rx=-4.0, ta=60.0, tc=10.0, tw=14.0)
+        look.spin = 180.0 * between(u, 0.05, 0.38) + 180.0 * between(u, 0.48, 0.86)
+        if look.spin >= 360.0:
+            look.spin = 0.0
+        # Legs out on his back, in as he whips round, out again for the ground.
+        tuck = between(u, 0.05, 0.2) - between(u, 0.26, 0.4) + between(u, 0.5, 0.6) - between(u, 0.7, 0.86)
+        flail = between(u, 0.0, 0.1) - between(u, 0.68, 0.86)
+        beat = self.clock * 21.0
+        near, far, slow = math.sin(beat), math.cos(beat), math.sin(self.clock * 9.0)
+        if u < 0.3:
+            look.mouth, look.ears = "o", "back"
+        elif u < 0.5:  # on his back: which way is down?
+            look.mouth, look.ears = "wobble", "droop"
+            look.gaze = (1 if slow > 0.0 else -1, 0)
+        elif u < 0.74:  # got it
+            look.eyes, look.mouth, look.ears = "angry", "teeth", "back"
+        else:
+            look.eyes, look.mouth = "open", "grin"
+        lift = SPIN_ROOM * (between(u, 0.0, 0.05) - between(u, 0.6, 0.95))
+        return self._pose(turn=1.0 - 0.7 * flail * abs(slow), hip=7.0 - 3.0 * tuck, bx=-5.0 + 3.0 * tuck, lean=9.0 - 6.0 * tuck + flail * slow,
+                          hx=3.0 - 2.0 * tuck + 1.5 * flail * slow, hy=-2.0 + 3.0 * tuck + flail * far,
+                          ax=1.0 + 5.0 * flail * near, ay=11.0 - 5.0 * tuck + 2.5 * flail * far,
+                          fx=2.0 - 5.0 * flail * near, fy=11.0 - 5.0 * tuck - 2.5 * flail * far,
+                          lx=-13.0 + 8.0 * tuck + 3.5 * flail * far, ly=flail * (2.0 + 2.0 * near),
+                          rx=-4.0 + 5.0 * tuck - 3.5 * flail * far, ry=flail * (2.0 - 2.0 * near),
+                          lift=lift, ta=60.0 - 70.0 * flail * slow, tc=10.0 + 8.0 * tuck, tw=14.0 + 14.0 * flail)
 
-    def _on_all_fours(self, pet) -> Pose:
-        """Down: knees and elbows take it, and he comes up again."""
-        dip = between(pet.paws, 0.4, 0.7)
+    def _hurled(self, pet) -> Pose:
+        """Too fast for any cat: head over heels, arms and legs everywhere, and down on his head."""
+        look, u = self.look, pet.fall
+        self.pace = 30.0
+        turns = 180.0 + 360.0 * math.floor(pet.fall_s / 0.5)
+        look.spin = turns * min(1.0, u / 0.92) % 360.0
+        look.ears = "back"
+        look.eyes = "wide" if math.sin(self.clock * 11.0) > -0.3 else "wince"
+        look.mouth = "o" if math.sin(self.clock * 8.0) > 0.0 else "wobble"
+        beat = self.clock * 27.0
+        near, far = math.sin(beat), math.cos(beat)
+        lift = SPIN_ROOM * (between(u, 0.0, 0.05) - between(u, 0.9, 1.0))
+        return self._pose(hip=6.0, hx=1.5 * near, hy=far, bx=far, ax=-6.0 + 2.0 * near, ay=-1.0 + 6.0 * far, fx=6.0 + 2.0 * far,
+                          fy=-1.0 - 6.0 * near, lx=-6.0 + 3.0 * near, ly=1.5 + 1.5 * far, rx=6.0 + 3.0 * far, ry=1.5 - 1.5 * near,
+                          lift=lift, ta=30.0 + 40.0 * near, tc=8.0, tw=26.0)
+
+    # -- down again: core.py's LANDINGS, and the one that is not a landing ---------------------
+
+    def _touchdown(self, pet) -> Pose:
+        t = self.since
         self.pace = 34.0
+        if pet.touchdown == "pushups":
+            return self._land_pushups(t)
+        if pet.touchdown == "hero":
+            return self._land_hero(t)
+        if pet.touchdown == "roll":
+            return self._land_roll(t)
+        if pet.touchdown == "stick":
+            return self._land_stick(t)
+        if pet.touchdown == "crash":
+            return self._land_crash(t)
+        # On all fours: knees and elbows take it, and he comes up again.
+        dip = 1.0 - between(t, 0.0, 0.3)
         self.look.eyes = "half" if dip > 0.5 else "open"
         return self._pose(turn=1.0, hip=7.0 - 3.0 * dip, bx=-5.0, lean=9.0, hx=3.0, hy=-2.0 + 2.0 * dip, ax=1.0, ay=11.0 - 3.0 * dip,
                           fx=2.0, fy=11.0 - 3.0 * dip, lx=-13.0, rx=-4.0, ta=45.0, tc=8.0, tw=10.0)
+
+    def _dust(self, t: float, x: float, seconds: float = 0.45) -> None:
+        """What a landing kicks up, to both sides of ``x``."""
+        if t < seconds:
+            u = t / seconds
+            for i in range(8):
+                side = 1.0 if i % 2 == 0 else -1.0
+                self.look.bits.append((x + side * (8.0 + (6.0 + 2.0 * i) * u), min(-1.0, -1.0 - (2.0 + i % 3 * 2.0) * 4.0 * u * (1.0 - u)), "w"))
+
+    def _land_pushups(self, t: float) -> Pose:
+        """Since he is down there anyway: three of them, the last one hard work."""
+        look = self.look
+        self._dust(t, 0.0)
+        beat = max(0.0, t - 0.25) / 0.7
+        down = 0.5 - 0.5 * math.cos(2.0 * math.pi * beat) if beat < 3.0 else 0.0
+        if t < 0.25:
+            down = 1.0 - t / 0.25
+        look.eyes = "wince" if down > 0.6 else "angry"
+        look.mouth = "teeth" if beat < 3.0 else "laugh"
+        look.gaze = (0, 0)
+        shake = 0.5 * math.sin(self.clock * 40.0) if 2.0 < beat < 3.0 else 0.0
+        if beat > 1.0:
+            drop = (self.clock * 1.6) % 1.0
+            look.bits.append((22.0 + 5.0 * drop, min(-1.0, -24.0 - 8.0 * drop + 26.0 * drop * drop), "a"))
+            look.bits.append((22.0 + 5.0 * drop, min(-1.0, -23.0 - 8.0 * drop + 26.0 * drop * drop), "a"))
+        if beat >= 3.0:
+            look.eyes = "happy"
+        # Straight as a plank from his heels to his shoulders, and only the elbows bend.
+        return self._pose(turn=1.0, hip=6.5 - 4.5 * down + shake, bx=-7.0, lean=11.0, hx=4.0, hy=-1.0, ax=1.0, ay=10.5 - 4.5 * down,
+                          ab=-3.0 * down, fx=2.0, fy=10.5 - 4.5 * down, fb=-3.0 * down, lx=-16.0, rx=-13.0, ta=20.0, tc=6.0, tw=6.0)
+
+    def _land_hero(self, t: float) -> Pose:
+        """One knee, one fist on the ground, the other arm out behind - and then he looks up."""
+        look = self.look
+        self._dust(t, 0.0, 0.6)
+        up = between(t, 0.45, 0.65)
+        look.mouth = "smirk" if up > 0.5 else "smile"
+        look.eyes = "angry" if up > 0.5 else "shut"
+        look.gaze = (1, 0)
+        if 0.65 < t < 0.95:
+            look.sparkles.append((17, -24, 2))
+        return self._pose(turn=0.8, hip=2.0, bx=-2.0, lean=5.0, hx=2.0, hy=3.0 - 4.0 * up, ax=-10.0, ay=-5.0, fx=3.0, fy=6.5, fb=-1.0,
+                          lx=-10.0, rx=5.0, ta=35.0, tc=6.0, tw=8.0)
+
+    def _land_roll(self, t: float) -> Pose:
+        """Tucks his head in and takes it over his shoulder; up again, and what was all the fuss?"""
+        look = self.look
+        self._dust(t, 0.0)
+        if t < 0.75:
+            look.spin = 360.0 * between(t, 0.08, 0.72)
+            if look.spin >= 360.0:
+                look.spin = 0.0
+            look.settle, look.eyes, look.mouth, look.ears = True, "shut", "smile", "back"
+            return self._pose(turn=0.6, hip=1.5, hy=3.0, lean=1.0, ax=3.0, ay=5.0, fx=2.0, fy=5.0, lx=-3.0, rx=4.0,
+                              lift=SPIN_ROOM, ta=-10.0, tc=22.0, tw=2.0)
+        self.pose["lift"] = 0.0
+        return self._ta_da(t - 0.75)
+
+    def _land_stick(self, t: float) -> Pose:
+        """Both feet together, like a gymnast: the knees give, he nearly goes over, and he has it."""
+        look = self.look
+        self._dust(t, 0.0)
+        if t < 0.25:
+            look.eyes, look.mouth = "wince", "teeth"
+            return self._pose(hip=1.5, hy=2.0, ax=-7.0, ay=1.0, fx=7.0, fy=1.0, lx=-4.0, rx=4.0, ta=30.0, tc=6.0)
+        if t < 0.65:
+            tip = math.sin((t - 0.25) * 16.0)
+            look.eyes, look.mouth, look.ears = "wide", "wobble", "back"
+            return self._pose(hip=3.0, bx=1.5 * tip, lean=2.0 * tip, hx=1.5 * tip, ax=-8.0, ay=-1.0 + 4.0 * tip, fx=8.0, fy=-1.0 - 4.0 * tip,
+                              lx=-4.0, rx=4.0, ta=20.0 + 30.0 * tip, tc=5.0, tw=20.0)
+        return self._ta_da(t - 0.65)
+
+    def _ta_da(self, t: float) -> Pose:
+        self.look.eyes, self.look.mouth, self.look.gaze = "happy", "laugh", (0, 0)
+        if 0.1 < t < 0.4:
+            self.look.sparkles.append((-19, -30, 1))
+            self.look.sparkles.append((19, -32, 2))
+        return self._pose(hip=5.0, hy=-1.0, ax=-13.0, ay=-8.0, fx=13.0, fy=-8.0, lx=-3.0, rx=3.0, ta=4.0, tc=22.0, tw=14.0)
+
+    def _land_crash(self, t: float) -> Pose:
+        """On his head, legs in the air; over he goes, flat out; and up again, seeing stars."""
+        look = self.look
+        self._dust(t, 0.0, 0.6)
+        look.ears, look.mouth = "back", "wobble"
+        if t >= 2.4:
+            self.pose["lift"] = 0.0
+            sway = math.sin(self.clock * 6.0)
+            return self._pose(hip=2.0, bx=1.6 * sway, hx=1.6 * math.sin(self.clock * 6.0 - 0.8), hy=1.0, ax=-5.0, ay=2.0, fx=5.0, fy=2.0,
+                              lx=-6.0, rx=6.0, ta=-30.0, tc=2.0)
+        look.settle = True
+        over = between(t, 0.55, 0.8)
+        look.spin = 180.0 + 90.0 * over + 90.0 * between(t, 1.9, 2.35)
+        if look.spin >= 360.0:
+            look.spin = 0.0
+        if t < 0.6:
+            look.mouth = "teeth"
+        twitch = math.sin(self.clock * 24.0) if t < 0.6 or 1.2 < t < 1.45 else 0.0
+        crushed = 1.0 - between(t, 0.0, 0.18)
+        return self._pose(hip=6.0 - 4.0 * crushed, hy=4.0 * crushed, ax=-7.0, ay=1.0 + 4.0 * over, fx=7.0, fy=1.0 + 4.0 * over,
+                          lx=-6.0 - 3.0 * over + 2.0 * twitch, rx=6.0 + 3.0 * over + 2.0 * twitch,
+                          lift=SPIN_ROOM, ta=10.0 + 75.0 * over, tc=2.0 - 2.0 * over, tw=4.0)
 
     def _airborne(self, pet) -> Pose:
         if pet.fall is not None:
@@ -428,8 +578,8 @@ class Rig(Stunts):
                           lx=-5.0, ly=1.0 + 0.6 * flutter, rx=5.0, ry=1.0 - 0.6 * flutter, ta=30.0, tc=16.0, tu=95.0, tw=12.0)
 
     def _landed(self, pet) -> Pose:
-        if pet.paws > 0.0:
-            return self._on_all_fours(pet)
+        if pet.touchdown is not None:
+            return self._touchdown(pet)
         look = self.look
         self.pace = 38.0
         self._gaze(pet)

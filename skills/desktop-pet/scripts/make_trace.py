@@ -50,6 +50,9 @@ SCENARIOS = [
 TOUR = {"name": "v2-every-act-and-costume", "seed": 3, "skin": "amir", "acts": None, "every": 20}
 """Its own inputs: every act of his in turn, changing his clothes as he goes; recorded every 20 steps."""
 
+THROWS = {"name": "v2-thrown", "seed": 5, "skin": "amir", "acts": None, "every": 10}
+"""Its own inputs: thrown gently until he has landed every way he knows, then hard, and into a wall."""
+
 
 _ACT_STEPS = {2000: "gps", 2400: "jam", 2800: "spoof", 3200: "pps", 3600: "cesium", 4000: "holdover"}
 
@@ -106,6 +109,16 @@ def _tour() -> list[dict]:
             events: list = [["grab"], ["drag_to", 640.0, 470.0], ["wear", keys[i % len(keys)]], ["throw", 0.0, 0.0]] if step == 0 else []
             if 20 <= step < 90:
                 events.append(["perform", act])
+            out.append({"dt": 1 / 60, "cursor": [1190.0, 20.0 + step % 7], "ledges": 0, "events": events})
+    return out
+
+
+def _throws() -> list[dict]:
+    gentle = [(150.0 * (-1) ** i, -200.0 - 20.0 * i) for i in range(12)]
+    out: list[dict] = []
+    for vx, vy in [*gentle, (1700.0, -700.0), (-2600.0, -1200.0), (300.0, 2600.0)]:
+        for step in range(260):
+            events: list = [["grab"], ["drag_to", 600.0, 150.0], ["throw", vx, vy]] if step == 0 else []
             out.append({"dt": 1 / 60, "cursor": [1190.0, 20.0 + step % 7], "ledges": 0, "events": events})
     return out
 
@@ -197,6 +210,7 @@ def build() -> dict:
         "scenarios": [
             *({**scenario, "states": run(scenario, inputs)} for scenario in SCENARIOS),
             {**TOUR, "inputs": _tour(), "states": run(TOUR, _tour())},
+            {**THROWS, "inputs": _throws(), "states": run(THROWS, _throws())},
         ],
     }
 

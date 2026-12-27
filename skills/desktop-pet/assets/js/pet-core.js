@@ -44,7 +44,13 @@ export const ERRANDS = Object.freeze({ mug: 40.0, hang: 14.0 });
 export const EDGE_ROOM = 48.0;
 export const DIZZY_SPEED = 1500.0;
 export const DIZZY_S = 1.8;
-const PAWS_S = 0.7; // how long a puppet stays on all fours after a throw; it is never dizzy
+// The ways a puppet comes down from a throw, never the same one twice running, and their seconds.
+export const LANDINGS = Object.freeze({ paws: 0.7, pushups: 2.8, hero: 1.3, roll: 1.3, stick: 1.2 });
+// Thrown faster than this, a puppet does not land: it crashes, and is sore for a while after.
+export const HARD_THROW = 1500.0;
+export const WALL_HURTS = 600.0;
+export const CRASH_S = 2.8;
+export const SORE_S = 12.0;
 export const PURR_AFTER = 0.5;
 export const LOOK_CHANCE = 0.1;
 export const STALK_SPEED = 22.0;
@@ -101,7 +107,8 @@ export class Pet {
       particles: [], skin, nextBlink: 3.0, cursor: [0.0, 0.0], cursorStill: 0.0, cursorSpeed: 0.0,
       cursorVelocity: [0.0, 0.0], act: null, actTime: 0.0, actBeat: 0.0, lastAct: null, thinking: false,
       acts: { ...acts }, gaze: null, gazeLeft: 0.0, away: 0.0, target: null, ear: 0.0, nextEar: 5.0,
-      dizzy: 0.0, vyAtLanding: 0.0, fall: null, fallS: 0.0, paws: 0.0, petting: 0.0, purrBeat: 0.0, speech: null, speechLeft: 0.0, pokes: [],
+      dizzy: 0.0, vyAtLanding: 0.0, fall: null, fallS: 0.0, hurled: false,
+      touchdown: null, lastLanding: "", sore: 0.0, petting: 0.0, purrBeat: 0.0, speech: null, speechLeft: 0.0, pokes: [],
       errand: null, edge: null, bounds: null, puppet: null,
     });
   }
@@ -206,8 +213,9 @@ export class Pet {
       if (this.speechLeft === 0.0) this.speech = null;
     }
     if (this.dizzy > 0.0) this.dizzy = Math.max(0.0, this.dizzy - dt);
-    this.paws = Math.max(0.0, this.paws - dt);
+    this.sore = Math.max(0.0, this.sore - dt);
     if (this.mood !== Mood.AIR) this.fall = null;
+    if (this.mood !== Mood.LAND) this.touchdown = null;
     if (this.mood !== Mood.ACT) this.act = null;
     if (this.mood !== Mood.WALK || this.emotion !== null) this.errand = null;
     this.bounds = bounds;
@@ -240,7 +248,8 @@ export class Pet {
     this.pouncing = false;
     this.aimY = null;
     if (this.skin.rig !== null) {
-      [this.fall, this.fallS, this.paws] = [0.0, 0.0, 0.0];
+      [this.fall, this.fallS, this.touchdown] = [0.0, 0.0, null];
+      this.hurled = dist(this.vx, this.vy) >= HARD_THROW;
       if (Math.abs(this.vx) > 30.0) this.facing = this.vx > 0.0 ? 1 : -1;
     }
   }
@@ -807,13 +816,25 @@ export class Pet {
       this.mood = Mood.LAND;
       this.timer = 0.25;
       if (this.fall !== null) {
-        this.fall = null;
-        this.paws = this.timer = PAWS_S;
+        this.touchDown();
       } else if (hard) {
         this.dizzy = DIZZY_S;
         this.timer = DIZZY_S;
       }
     }
+  }
+
+  // The end of a throw: on its feet one way or another - or, thrown too hard, on its head.
+  touchDown() {
+    this.fall = null;
+    if (this.hurled) {
+      [this.touchdown, this.timer] = ["crash", CRASH_S];
+      [this.dizzy, this.sore] = [CRASH_S + DIZZY_S, SORE_S];
+      return;
+    }
+    this.touchdown = this.rng.choice(Object.keys(LANDINGS).filter((name) => name !== this.lastLanding));
+    this.lastLanding = this.touchdown;
+    this.timer = LANDINGS[this.touchdown];
   }
 
   // Seconds until it comes down on something, as it is flying now; 0 with nothing below.
@@ -870,6 +891,8 @@ export class Pet {
   }
 
   keepInside(bounds, ledges) {
+    if (this.fall !== null && this.hurled && Math.abs(this.vx) > WALL_HURTS
+      && !(bounds.left + EDGE_MARGIN <= this.x && this.x <= bounds.right - EDGE_MARGIN)) this.say("!");
     if (this.x < bounds.left + EDGE_MARGIN) {
       this.x = bounds.left + EDGE_MARGIN;
       this.vx = Math.abs(this.vx) * 0.5;

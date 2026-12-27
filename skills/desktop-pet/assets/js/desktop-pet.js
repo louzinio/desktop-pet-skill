@@ -493,6 +493,8 @@ class Look {
     this.band = "";
     this.quarter = 0;
     this.spin = 0.0;
+    this.settle = false;
+    this.sore = false;
     this.costume = null;
     this.hat = 0;
     this.bareheaded = false;
@@ -554,6 +556,9 @@ function compose(pose, look, tail, breath = 0, flip = false) {
   }
   if (look.spin > 0.0) {
     _spin(c, look.spin, 16 + nearest(pose.lift));
+  }
+  if (look.settle) {
+    _settle(c);
   }
   _drawProps(c, look, 2);
   for (const [x, y, letter] of look.bits) {
@@ -839,6 +844,11 @@ function _drawHead(c, x, bottom, turn, look) {
   const rise = back.length > 3 ? 1 : 0;
   c.sprite(left + 4 + slide + gx, top + 8 - rise + gy, back);
   c.sprite(left + 18 + slide + gx, top + 8 - rise + gy, front);
+  if (look.sore) {
+    c.sprite(left + 11, top + 1, ["..TT..", ".TTTT.", "TTTTTT"]);
+    c.sprite(left + 16, top + 5, ["WWwrrwWW", "WWwrrwWW"]);
+    c.sprite(left + 5 + slide, top + 15, ["WrW", ".WrW"]);
+  }
   _drawHat(c, left, top, slide, look);
   if (look.band !== "") {
     _drawBand(c, left, top, look.band);
@@ -1035,6 +1045,26 @@ function _spin(c, degrees, middle) {
   }
 }
 
+// Lowers the whole picture until something of it is on the ground: rolling, or flat out.
+function _settle(c) {
+  let foot;
+  const before = c.cells.map((row) => [...row]);
+  foot = 0;
+  for (let row = 0; row < ROWS; row += 1) {
+    for (let column = 0; column < COLUMNS; column += 1) {
+      if (before[row][column] !== ".") {
+        foot = row + 1;
+      }
+    }
+  }
+  const empty = ROWS - foot;
+  for (let row = 0; row < ROWS; row += 1) {
+    for (let column = 0; column < COLUMNS; column += 1) {
+      c.cells[row][column] = row >= empty ? before[row - empty][column] : ".";
+    }
+  }
+}
+
 // A mirror ball's spots, wandering over the latex.
 function _drawLights(c, t) {
   for (let i = 0; i < 9; i += 1) {
@@ -1133,7 +1163,7 @@ function footAt(phase, stride, height) {
   const v = (u - 0.5) * 2.0;
   return [stride * (2.0 * v - 1.0), height * Math.sin(Math.PI * v)];
 }
-return { COLUMNS, ROWS, FRAME_S, PALETTE, SPARKLE, ANGRY, RIM, nearest, EARS, SKULL, FACE, MOUTHS, EYES, SHADES, TORSO, ZIP, BOXERS, CLOTH, BALL, HEAD_ROWS, TAIL_BONES, TAIL_STEP, Canvas, _along, STAND, Look, compose, _drawBody, _drawTail, _drawArm, _drawLeg, _drawTorso, _drawCloth, _drawHat, _drawBubble, _drawCollar, _drawHead, _drawBall, _drawProps, _drawTool, _drawBand, _drawCape, _drawLog, _drawGhost, _drawBalloon, _drawBox, _tumble, _spin, _drawLights, _drawRim, _drawSmoke, _disc, _sparkle, tailShape, between, wander, pick, footAt };
+return { COLUMNS, ROWS, FRAME_S, PALETTE, SPARKLE, ANGRY, RIM, nearest, EARS, SKULL, FACE, MOUTHS, EYES, SHADES, TORSO, ZIP, BOXERS, CLOTH, BALL, HEAD_ROWS, TAIL_BONES, TAIL_STEP, Canvas, _along, STAND, Look, compose, _drawBody, _drawTail, _drawArm, _drawLeg, _drawTorso, _drawCloth, _drawHat, _drawBubble, _drawCollar, _drawHead, _drawBall, _drawProps, _drawTool, _drawBand, _drawCape, _drawLog, _drawGhost, _drawBalloon, _drawBox, _tumble, _spin, _settle, _drawLights, _drawRim, _drawSmoke, _disc, _sparkle, tailShape, between, wander, pick, footAt };
 })();
 const acts = (() => {
 // Generated from ../../python/desktop_pet/amir/acts.py by scripts/rig_to_js.py: edit that.
@@ -2496,6 +2526,7 @@ class Rig extends Stunts {
       this.look.smoke = between(this.poof, 0.0, 0.3);
     }
     this.look.twitch = pet.ear > 0.0;
+    this.look.sore = pet.sore > 0.0;
     [this.pace, this.swaySpeed] = [16.0, 2.2];
     const target = this._target(pet);
     const ease = 1.0 - Math.exp(-this.pace * dt);
@@ -2833,34 +2864,191 @@ class Rig extends Stunts {
     return this._pose({ turn: 1.0, hip: 1.8, bx: -1.0 + wiggle, lean: 2.0, hx: 2.0, hy: 2.0, ax: 4.0, ay: 3.0, fx: 5.0, fy: 3.0, lx: -6.0, rx: 2.0, ta: 2.0, tc: 0.0, tt: 24.0, tw: 16.0 });
   }
 
-  // A cat lands on its feet: over onto its back, legs in the air, then round again and
-  // down with all four of them reaching for the ground.
+  // A cat lands on its feet: over onto its back, pedalling at the air, then tucked in and
+  // round again, and down with all four of them reaching for the ground.
   _thrown(pet) {
-    let lift, kick;
+    if (pet.hurled) {
+      return this._hurled(pet);
+    }
     const [look, u] = [this.look, pet.fall];
     this.pace = 24.0;
     look.eyes = "wide";
-    [lift, kick] = [0.0, 0.0];
-    if (pet.fallS >= SPIN_MIN_S) {
-      look.spin = 180.0 * between(u, 0.05, 0.38) + 180.0 * between(u, 0.48, 0.86);
+    if (pet.fallS < SPIN_MIN_S) {
+      return this._pose({ turn: 1.0, hip: 7.0, bx: -5.0, lean: 9.0, hx: 3.0, hy: -2.0, ax: 1.0, ay: 11.0, fx: 2.0, fy: 11.0, lx: -13.0, rx: -4.0, ta: 60.0, tc: 10.0, tw: 14.0 });
+    }
+    look.spin = 180.0 * between(u, 0.05, 0.38) + 180.0 * between(u, 0.48, 0.86);
+    if (look.spin >= 360.0) {
+      look.spin = 0.0;
+    }
+    const tuck = between(u, 0.05, 0.2) - between(u, 0.26, 0.4) + between(u, 0.5, 0.6) - between(u, 0.7, 0.86);
+    const flail = between(u, 0.0, 0.1) - between(u, 0.68, 0.86);
+    const beat = this.clock * 21.0;
+    const [near, far, slow] = [Math.sin(beat), Math.cos(beat), Math.sin(this.clock * 9.0)];
+    if (u < 0.3) {
+      [look.mouth, look.ears] = ["o", "back"];
+    } else if (u < 0.5) {
+      [look.mouth, look.ears] = ["wobble", "droop"];
+      look.gaze = [slow > 0.0 ? 1 : -1, 0];
+    } else if (u < 0.74) {
+      [look.eyes, look.mouth, look.ears] = ["angry", "teeth", "back"];
+    } else {
+      [look.eyes, look.mouth] = ["open", "grin"];
+    }
+    const lift = SPIN_ROOM * (between(u, 0.0, 0.05) - between(u, 0.6, 0.95));
+    return this._pose({ turn: 1.0 - 0.7 * flail * Math.abs(slow), hip: 7.0 - 3.0 * tuck, bx: -5.0 + 3.0 * tuck, lean: 9.0 - 6.0 * tuck + flail * slow, hx: 3.0 - 2.0 * tuck + 1.5 * flail * slow, hy: -2.0 + 3.0 * tuck + flail * far, ax: 1.0 + 5.0 * flail * near, ay: 11.0 - 5.0 * tuck + 2.5 * flail * far, fx: 2.0 - 5.0 * flail * near, fy: 11.0 - 5.0 * tuck - 2.5 * flail * far, lx: -13.0 + 8.0 * tuck + 3.5 * flail * far, ly: flail * (2.0 + 2.0 * near), rx: -4.0 + 5.0 * tuck - 3.5 * flail * far, ry: flail * (2.0 - 2.0 * near), lift: lift, ta: 60.0 - 70.0 * flail * slow, tc: 10.0 + 8.0 * tuck, tw: 14.0 + 14.0 * flail });
+  }
+
+  // Too fast for any cat: head over heels, arms and legs everywhere, and down on his head.
+  _hurled(pet) {
+    const [look, u] = [this.look, pet.fall];
+    this.pace = 30.0;
+    const turns = 180.0 + 360.0 * Math.floor(pet.fallS / 0.5);
+    look.spin = mod(turns * Math.min(1.0, u / 0.92), 360.0);
+    look.ears = "back";
+    look.eyes = Math.sin(this.clock * 11.0) > -0.3 ? "wide" : "wince";
+    look.mouth = Math.sin(this.clock * 8.0) > 0.0 ? "o" : "wobble";
+    const beat = this.clock * 27.0;
+    const [near, far] = [Math.sin(beat), Math.cos(beat)];
+    const lift = SPIN_ROOM * (between(u, 0.0, 0.05) - between(u, 0.9, 1.0));
+    return this._pose({ hip: 6.0, hx: 1.5 * near, hy: far, bx: far, ax: -6.0 + 2.0 * near, ay: -1.0 + 6.0 * far, fx: 6.0 + 2.0 * far, fy: -1.0 - 6.0 * near, lx: -6.0 + 3.0 * near, ly: 1.5 + 1.5 * far, rx: 6.0 + 3.0 * far, ry: 1.5 - 1.5 * near, lift: lift, ta: 30.0 + 40.0 * near, tc: 8.0, tw: 26.0 });
+  }
+
+  _touchdown(pet) {
+    const t = this.since;
+    this.pace = 34.0;
+    if (pet.touchdown === "pushups") {
+      return this._landPushups(t);
+    }
+    if (pet.touchdown === "hero") {
+      return this._landHero(t);
+    }
+    if (pet.touchdown === "roll") {
+      return this._landRoll(t);
+    }
+    if (pet.touchdown === "stick") {
+      return this._landStick(t);
+    }
+    if (pet.touchdown === "crash") {
+      return this._landCrash(t);
+    }
+    const dip = 1.0 - between(t, 0.0, 0.3);
+    this.look.eyes = dip > 0.5 ? "half" : "open";
+    return this._pose({ turn: 1.0, hip: 7.0 - 3.0 * dip, bx: -5.0, lean: 9.0, hx: 3.0, hy: -2.0 + 2.0 * dip, ax: 1.0, ay: 11.0 - 3.0 * dip, fx: 2.0, fy: 11.0 - 3.0 * dip, lx: -13.0, rx: -4.0, ta: 45.0, tc: 8.0, tw: 10.0 });
+  }
+
+  // What a landing kicks up, to both sides of ``x``.
+  _dust(t, x, seconds = 0.45) {
+    if (t < seconds) {
+      const u = t / seconds;
+      for (let i = 0; i < 8; i += 1) {
+        const side = mod(i, 2) === 0 ? 1.0 : -1.0;
+        this.look.bits.push([x + side * (8.0 + (6.0 + 2.0 * i) * u), Math.min(-1.0, -1.0 - (2.0 + mod(i, 3) * 2.0) * 4.0 * u * (1.0 - u)), "w"]);
+      }
+    }
+  }
+
+  // Since he is down there anyway: three of them, the last one hard work.
+  _landPushups(t) {
+    let down;
+    const look = this.look;
+    this._dust(t, 0.0);
+    const beat = Math.max(0.0, t - 0.25) / 0.7;
+    down = beat < 3.0 ? 0.5 - 0.5 * Math.cos(2.0 * Math.PI * beat) : 0.0;
+    if (t < 0.25) {
+      down = 1.0 - t / 0.25;
+    }
+    look.eyes = down > 0.6 ? "wince" : "angry";
+    look.mouth = beat < 3.0 ? "teeth" : "laugh";
+    look.gaze = [0, 0];
+    const shake = 2.0 < beat && beat < 3.0 ? 0.5 * Math.sin(this.clock * 40.0) : 0.0;
+    if (beat > 1.0) {
+      const drop = mod(this.clock * 1.6, 1.0);
+      look.bits.push([22.0 + 5.0 * drop, Math.min(-1.0, -24.0 - 8.0 * drop + 26.0 * drop * drop), "a"]);
+      look.bits.push([22.0 + 5.0 * drop, Math.min(-1.0, -23.0 - 8.0 * drop + 26.0 * drop * drop), "a"]);
+    }
+    if (beat >= 3.0) {
+      look.eyes = "happy";
+    }
+    return this._pose({ turn: 1.0, hip: 6.5 - 4.5 * down + shake, bx: -7.0, lean: 11.0, hx: 4.0, hy: -1.0, ax: 1.0, ay: 10.5 - 4.5 * down, ab: -3.0 * down, fx: 2.0, fy: 10.5 - 4.5 * down, fb: -3.0 * down, lx: -16.0, rx: -13.0, ta: 20.0, tc: 6.0, tw: 6.0 });
+  }
+
+  // One knee, one fist on the ground, the other arm out behind - and then he looks up.
+  _landHero(t) {
+    const look = this.look;
+    this._dust(t, 0.0, 0.6);
+    const up = between(t, 0.45, 0.65);
+    look.mouth = up > 0.5 ? "smirk" : "smile";
+    look.eyes = up > 0.5 ? "angry" : "shut";
+    look.gaze = [1, 0];
+    if (0.65 < t && t < 0.95) {
+      look.sparkles.push([17, -24, 2]);
+    }
+    return this._pose({ turn: 0.8, hip: 2.0, bx: -2.0, lean: 5.0, hx: 2.0, hy: 3.0 - 4.0 * up, ax: -10.0, ay: -5.0, fx: 3.0, fy: 6.5, fb: -1.0, lx: -10.0, rx: 5.0, ta: 35.0, tc: 6.0, tw: 8.0 });
+  }
+
+  // Tucks his head in and takes it over his shoulder; up again, and what was all the fuss?
+  _landRoll(t) {
+    const look = this.look;
+    this._dust(t, 0.0);
+    if (t < 0.75) {
+      look.spin = 360.0 * between(t, 0.08, 0.72);
       if (look.spin >= 360.0) {
         look.spin = 0.0;
       }
-      lift = SPIN_ROOM * (between(u, 0.0, 0.05) - between(u, 0.6, 0.95));
-      if (u < 0.6) {
-        look.mouth = "o";
-        kick = 2.0 * Math.sin(this.clock * 26.0);
-      }
+      [look.settle, look.eyes, look.mouth, look.ears] = [true, "shut", "smile", "back"];
+      return this._pose({ turn: 0.6, hip: 1.5, hy: 3.0, lean: 1.0, ax: 3.0, ay: 5.0, fx: 2.0, fy: 5.0, lx: -3.0, rx: 4.0, lift: SPIN_ROOM, ta: -10.0, tc: 22.0, tw: 2.0 });
     }
-    return this._pose({ turn: 1.0, hip: 7.0, bx: -5.0, lean: 9.0, hx: 3.0, hy: -2.0, ax: 1.0 + kick, ay: 11.0, fx: 2.0 - kick, fy: 11.0, lx: -13.0 - kick, rx: -4.0 + kick, lift: lift, ta: 60.0, tc: 10.0, tw: 14.0 });
+    this.pose.lift = 0.0;
+    return this._taDa(t - 0.75);
   }
 
-  // Down: knees and elbows take it, and he comes up again.
-  _onAllFours(pet) {
-    const dip = between(pet.paws, 0.4, 0.7);
-    this.pace = 34.0;
-    this.look.eyes = dip > 0.5 ? "half" : "open";
-    return this._pose({ turn: 1.0, hip: 7.0 - 3.0 * dip, bx: -5.0, lean: 9.0, hx: 3.0, hy: -2.0 + 2.0 * dip, ax: 1.0, ay: 11.0 - 3.0 * dip, fx: 2.0, fy: 11.0 - 3.0 * dip, lx: -13.0, rx: -4.0, ta: 45.0, tc: 8.0, tw: 10.0 });
+  // Both feet together, like a gymnast: the knees give, he nearly goes over, and he has it.
+  _landStick(t) {
+    const look = this.look;
+    this._dust(t, 0.0);
+    if (t < 0.25) {
+      [look.eyes, look.mouth] = ["wince", "teeth"];
+      return this._pose({ hip: 1.5, hy: 2.0, ax: -7.0, ay: 1.0, fx: 7.0, fy: 1.0, lx: -4.0, rx: 4.0, ta: 30.0, tc: 6.0 });
+    }
+    if (t < 0.65) {
+      const tip = Math.sin((t - 0.25) * 16.0);
+      [look.eyes, look.mouth, look.ears] = ["wide", "wobble", "back"];
+      return this._pose({ hip: 3.0, bx: 1.5 * tip, lean: 2.0 * tip, hx: 1.5 * tip, ax: -8.0, ay: -1.0 + 4.0 * tip, fx: 8.0, fy: -1.0 - 4.0 * tip, lx: -4.0, rx: 4.0, ta: 20.0 + 30.0 * tip, tc: 5.0, tw: 20.0 });
+    }
+    return this._taDa(t - 0.65);
+  }
+
+  _taDa(t) {
+    [this.look.eyes, this.look.mouth, this.look.gaze] = ["happy", "laugh", [0, 0]];
+    if (0.1 < t && t < 0.4) {
+      this.look.sparkles.push([-19, -30, 1]);
+      this.look.sparkles.push([19, -32, 2]);
+    }
+    return this._pose({ hip: 5.0, hy: -1.0, ax: -13.0, ay: -8.0, fx: 13.0, fy: -8.0, lx: -3.0, rx: 3.0, ta: 4.0, tc: 22.0, tw: 14.0 });
+  }
+
+  // On his head, legs in the air; over he goes, flat out; and up again, seeing stars.
+  _landCrash(t) {
+    const look = this.look;
+    this._dust(t, 0.0, 0.6);
+    [look.ears, look.mouth] = ["back", "wobble"];
+    if (t >= 2.4) {
+      this.pose.lift = 0.0;
+      const sway = Math.sin(this.clock * 6.0);
+      return this._pose({ hip: 2.0, bx: 1.6 * sway, hx: 1.6 * Math.sin(this.clock * 6.0 - 0.8), hy: 1.0, ax: -5.0, ay: 2.0, fx: 5.0, fy: 2.0, lx: -6.0, rx: 6.0, ta: -30.0, tc: 2.0 });
+    }
+    look.settle = true;
+    const over = between(t, 0.55, 0.8);
+    look.spin = 180.0 + 90.0 * over + 90.0 * between(t, 1.9, 2.35);
+    if (look.spin >= 360.0) {
+      look.spin = 0.0;
+    }
+    if (t < 0.6) {
+      look.mouth = "teeth";
+    }
+    const twitch = t < 0.6 || 1.2 < t && t < 1.45 ? Math.sin(this.clock * 24.0) : 0.0;
+    const crushed = 1.0 - between(t, 0.0, 0.18);
+    return this._pose({ hip: 6.0 - 4.0 * crushed, hy: 4.0 * crushed, ax: -7.0, ay: 1.0 + 4.0 * over, fx: 7.0, fy: 1.0 + 4.0 * over, lx: -6.0 - 3.0 * over + 2.0 * twitch, rx: 6.0 + 3.0 * over + 2.0 * twitch, lift: SPIN_ROOM, ta: 10.0 + 75.0 * over, tc: 2.0 - 2.0 * over, tw: 4.0 });
   }
 
   _airborne(pet) {
@@ -2891,8 +3079,8 @@ class Rig extends Stunts {
   }
 
   _landed(pet) {
-    if (pet.paws > 0.0) {
-      return this._onAllFours(pet);
+    if (pet.touchdown !== null) {
+      return this._touchdown(pet);
     }
     const look = this.look;
     this.pace = 38.0;
@@ -3244,7 +3432,13 @@ const ERRANDS = Object.freeze({ mug: 40.0, hang: 14.0 });
 const EDGE_ROOM = 48.0;
 const DIZZY_SPEED = 1500.0;
 const DIZZY_S = 1.8;
-const PAWS_S = 0.7; // how long a puppet stays on all fours after a throw; it is never dizzy
+// The ways a puppet comes down from a throw, never the same one twice running, and their seconds.
+const LANDINGS = Object.freeze({ paws: 0.7, pushups: 2.8, hero: 1.3, roll: 1.3, stick: 1.2 });
+// Thrown faster than this, a puppet does not land: it crashes, and is sore for a while after.
+const HARD_THROW = 1500.0;
+const WALL_HURTS = 600.0;
+const CRASH_S = 2.8;
+const SORE_S = 12.0;
 const PURR_AFTER = 0.5;
 const LOOK_CHANCE = 0.1;
 const STALK_SPEED = 22.0;
@@ -3301,7 +3495,8 @@ class Pet {
       particles: [], skin, nextBlink: 3.0, cursor: [0.0, 0.0], cursorStill: 0.0, cursorSpeed: 0.0,
       cursorVelocity: [0.0, 0.0], act: null, actTime: 0.0, actBeat: 0.0, lastAct: null, thinking: false,
       acts: { ...acts }, gaze: null, gazeLeft: 0.0, away: 0.0, target: null, ear: 0.0, nextEar: 5.0,
-      dizzy: 0.0, vyAtLanding: 0.0, fall: null, fallS: 0.0, paws: 0.0, petting: 0.0, purrBeat: 0.0, speech: null, speechLeft: 0.0, pokes: [],
+      dizzy: 0.0, vyAtLanding: 0.0, fall: null, fallS: 0.0, hurled: false,
+      touchdown: null, lastLanding: "", sore: 0.0, petting: 0.0, purrBeat: 0.0, speech: null, speechLeft: 0.0, pokes: [],
       errand: null, edge: null, bounds: null, puppet: null,
     });
   }
@@ -3406,8 +3601,9 @@ class Pet {
       if (this.speechLeft === 0.0) this.speech = null;
     }
     if (this.dizzy > 0.0) this.dizzy = Math.max(0.0, this.dizzy - dt);
-    this.paws = Math.max(0.0, this.paws - dt);
+    this.sore = Math.max(0.0, this.sore - dt);
     if (this.mood !== Mood.AIR) this.fall = null;
+    if (this.mood !== Mood.LAND) this.touchdown = null;
     if (this.mood !== Mood.ACT) this.act = null;
     if (this.mood !== Mood.WALK || this.emotion !== null) this.errand = null;
     this.bounds = bounds;
@@ -3440,7 +3636,8 @@ class Pet {
     this.pouncing = false;
     this.aimY = null;
     if (this.skin.rig !== null) {
-      [this.fall, this.fallS, this.paws] = [0.0, 0.0, 0.0];
+      [this.fall, this.fallS, this.touchdown] = [0.0, 0.0, null];
+      this.hurled = dist(this.vx, this.vy) >= HARD_THROW;
       if (Math.abs(this.vx) > 30.0) this.facing = this.vx > 0.0 ? 1 : -1;
     }
   }
@@ -4007,13 +4204,25 @@ class Pet {
       this.mood = Mood.LAND;
       this.timer = 0.25;
       if (this.fall !== null) {
-        this.fall = null;
-        this.paws = this.timer = PAWS_S;
+        this.touchDown();
       } else if (hard) {
         this.dizzy = DIZZY_S;
         this.timer = DIZZY_S;
       }
     }
+  }
+
+  // The end of a throw: on its feet one way or another - or, thrown too hard, on its head.
+  touchDown() {
+    this.fall = null;
+    if (this.hurled) {
+      [this.touchdown, this.timer] = ["crash", CRASH_S];
+      [this.dizzy, this.sore] = [CRASH_S + DIZZY_S, SORE_S];
+      return;
+    }
+    this.touchdown = this.rng.choice(Object.keys(LANDINGS).filter((name) => name !== this.lastLanding));
+    this.lastLanding = this.touchdown;
+    this.timer = LANDINGS[this.touchdown];
   }
 
   // Seconds until it comes down on something, as it is flying now; 0 with nothing below.
@@ -4070,6 +4279,8 @@ class Pet {
   }
 
   keepInside(bounds, ledges) {
+    if (this.fall !== null && this.hurled && Math.abs(this.vx) > WALL_HURTS
+      && !(bounds.left + EDGE_MARGIN <= this.x && this.x <= bounds.right - EDGE_MARGIN)) this.say("!");
     if (this.x < bounds.left + EDGE_MARGIN) {
       this.x = bounds.left + EDGE_MARGIN;
       this.vx = Math.abs(this.vx) * 0.5;
@@ -4364,7 +4575,7 @@ function actView(pet) {
   }
   return view;
 }
-return { GRAVITY, WALK_SPEED, MAX_JUMP_UP, MAX_JUMP_ACROSS, EDGE_MARGIN, CATCH_RADIUS, SHAKE_SPEED, SLEEP_AFTER, MAX_SPEED, Mood, GNSS_ACTS, ACT_PACKS, ACT_CHANCE, REACTIONS, EVERYDAY_ACTS, OOPS_BACK, SAW_FROM, SAW_UNTIL, POKES_TO_FUME, POKE_WINDOW_S, SPEECH_S, EVERYDAY_CHANCE, ERRANDS, EDGE_ROOM, DIZZY_SPEED, DIZZY_S, PURR_AFTER, LOOK_CHANCE, STALK_SPEED, Mulberry32, MathRandom, Ledge, Bounds, Particle, ballistic, Pet, PIXEL, Skin, CAT, AMIR, COSTUMES, SKINS, skinNamed, cells, runs, frame, PROPS, sawPlankAt, ghostOffset, actView };
+return { GRAVITY, WALK_SPEED, MAX_JUMP_UP, MAX_JUMP_ACROSS, EDGE_MARGIN, CATCH_RADIUS, SHAKE_SPEED, SLEEP_AFTER, MAX_SPEED, Mood, GNSS_ACTS, ACT_PACKS, ACT_CHANCE, REACTIONS, EVERYDAY_ACTS, OOPS_BACK, SAW_FROM, SAW_UNTIL, POKES_TO_FUME, POKE_WINDOW_S, SPEECH_S, EVERYDAY_CHANCE, ERRANDS, EDGE_ROOM, DIZZY_SPEED, DIZZY_S, LANDINGS, HARD_THROW, WALL_HURTS, CRASH_S, SORE_S, PURR_AFTER, LOOK_CHANCE, STALK_SPEED, Mulberry32, MathRandom, Ledge, Bounds, Particle, ballistic, Pet, PIXEL, Skin, CAT, AMIR, COSTUMES, SKINS, skinNamed, cells, runs, frame, PROPS, sawPlankAt, ghostOffset, actView };
 })();
 const pet_dom = (() => {
 // Browser adapter for the desktop pet: web apps, Electron and Tauri renderers, anything with a DOM.

@@ -286,6 +286,8 @@ export class Look {
     this.band = "";
     this.quarter = 0;
     this.spin = 0.0;
+    this.settle = false;
+    this.sore = false;
     this.costume = null;
     this.hat = 0;
     this.bareheaded = false;
@@ -347,6 +349,9 @@ export function compose(pose, look, tail, breath = 0, flip = false) {
   }
   if (look.spin > 0.0) {
     _spin(c, look.spin, 16 + nearest(pose.lift));
+  }
+  if (look.settle) {
+    _settle(c);
   }
   _drawProps(c, look, 2);
   for (const [x, y, letter] of look.bits) {
@@ -632,6 +637,11 @@ export function _drawHead(c, x, bottom, turn, look) {
   const rise = back.length > 3 ? 1 : 0;
   c.sprite(left + 4 + slide + gx, top + 8 - rise + gy, back);
   c.sprite(left + 18 + slide + gx, top + 8 - rise + gy, front);
+  if (look.sore) {
+    c.sprite(left + 11, top + 1, ["..TT..", ".TTTT.", "TTTTTT"]);
+    c.sprite(left + 16, top + 5, ["WWwrrwWW", "WWwrrwWW"]);
+    c.sprite(left + 5 + slide, top + 15, ["WrW", ".WrW"]);
+  }
   _drawHat(c, left, top, slide, look);
   if (look.band !== "") {
     _drawBand(c, left, top, look.band);
@@ -824,6 +834,26 @@ export function _spin(c, degrees, middle) {
       row = nearest(dy * across - dx * down - 0.5) - middle + ROWS;
       const inside = (0 <= row && row < ROWS) && (0 <= column && column < COLUMNS);
       c.cells[y + ROWS][x + Math.floor(COLUMNS / 2)] = inside ? before[row][column] : ".";
+    }
+  }
+}
+
+// Lowers the whole picture until something of it is on the ground: rolling, or flat out.
+export function _settle(c) {
+  let foot;
+  const before = c.cells.map((row) => [...row]);
+  foot = 0;
+  for (let row = 0; row < ROWS; row += 1) {
+    for (let column = 0; column < COLUMNS; column += 1) {
+      if (before[row][column] !== ".") {
+        foot = row + 1;
+      }
+    }
+  }
+  const empty = ROWS - foot;
+  for (let row = 0; row < ROWS; row += 1) {
+    for (let column = 0; column < COLUMNS; column += 1) {
+      c.cells[row][column] = row >= empty ? before[row - empty][column] : ".";
     }
   }
 }

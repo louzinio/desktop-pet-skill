@@ -241,6 +241,8 @@ class Look:
         self.band = ""
         self.quarter = 0
         self.spin = 0.0
+        self.settle = False
+        self.sore = False
         self.costume: Costume | None = None
         self.hat = 0
         self.bareheaded = False
@@ -294,6 +296,8 @@ def compose(pose: dict[str, float], look: Look, tail: list[float], breath: int =
         _tumble(c, look.quarter % 4, 15 + nearest(pose["lift"]))
     if look.spin > 0.0:
         _spin(c, look.spin, 16 + nearest(pose["lift"]))
+    if look.settle:
+        _settle(c)
     _draw_props(c, look, 2)
     for x, y, letter in look.bits:
         c.put(nearest(x), nearest(y), letter)
@@ -521,6 +525,10 @@ def _draw_head(c: Canvas, x: int, bottom: int, turn: float, look: Look) -> None:
     rise = 1 if len(back) > 3 else 0
     c.sprite(left + 4 + slide + gx, top + 8 - rise + gy, back)
     c.sprite(left + 18 + slide + gx, top + 8 - rise + gy, front)
+    if look.sore:  # a lump and a plaster, or what his hat leaves in sight of them, and one on his cheek
+        c.sprite(left + 11, top + 1, ("..TT..", ".TTTT.", "TTTTTT"))
+        c.sprite(left + 16, top + 5, ("WWwrrwWW", "WWwrrwWW"))
+        c.sprite(left + 5 + slide, top + 15, ("WrW", ".WrW"))
     _draw_hat(c, left, top, slide, look)
     if look.band != "":
         _draw_band(c, left, top, look.band)
@@ -680,6 +688,20 @@ def _spin(c: Canvas, degrees: float, middle: int) -> None:
             row = nearest(dy * across - dx * down - 0.5) - middle + ROWS
             inside = 0 <= row < ROWS and 0 <= column < COLUMNS
             c.cells[y + ROWS][x + COLUMNS // 2] = before[row][column] if inside else "."
+
+
+def _settle(c: Canvas) -> None:
+    """Lowers the whole picture until something of it is on the ground: rolling, or flat out."""
+    before = [list(row) for row in c.cells]
+    foot = 0
+    for row in range(ROWS):
+        for column in range(COLUMNS):
+            if before[row][column] != ".":
+                foot = row + 1
+    empty = ROWS - foot
+    for row in range(ROWS):
+        for column in range(COLUMNS):
+            c.cells[row][column] = before[row - empty][column] if row >= empty else "."
 
 
 def _draw_lights(c: Canvas, t: float) -> None:

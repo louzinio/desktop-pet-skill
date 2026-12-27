@@ -81,8 +81,14 @@ EDGE_ROOM = 48.0
 DIZZY_SPEED = 1500.0
 """A landing faster than this - thrown, not jumped - leaves it seeing stars."""
 DIZZY_S = 1.8
-PAWS_S = 0.7
-"""How long a puppet stays on all fours after a throw: a cat lands on its feet, and is never dizzy."""
+LANDINGS = {"paws": 0.7, "pushups": 2.8, "hero": 1.3, "roll": 1.3, "stick": 1.2}
+"""The ways a puppet comes down from a throw, never the same one twice running, and their seconds."""
+HARD_THROW = 1500.0
+"""Thrown faster than this, a puppet does not land: it crashes, and is sore for a while after."""
+WALL_HURTS = 600.0
+"""Hurled into a wall faster than this, it says so."""
+CRASH_S = 2.8
+SORE_S = 12.0
 PURR_AFTER = 0.5
 """Seconds of the cursor moving over it before it starts to purr."""
 LOOK_CHANCE = 0.1
@@ -204,7 +210,12 @@ class Pet:
     fall: float | None = None
     """How far through a throw a puppet is, 0 to 1 at the ground; None when it was not thrown."""
     fall_s: float = 0.0
-    paws: float = 0.0
+    hurled: bool = False
+    """Thrown too hard to land on its feet."""
+    touchdown: str | None = None
+    """How a puppet is coming down from a throw: one of `LANDINGS`, or "crash"."""
+    _last_landing: str = ""
+    sore: float = 0.0
     petting: float = 0.0
     _purr_beat: float = 0.0
     speech: str | None = None
@@ -345,9 +356,11 @@ class Pet:
                 self.speech = None
         if self.dizzy > 0.0:
             self.dizzy = max(0.0, self.dizzy - dt)
-        self.paws = max(0.0, self.paws - dt)
+        self.sore = max(0.0, self.sore - dt)
         if self.mood is not Mood.AIR:
             self.fall = None
+        if self.mood is not Mood.LAND:
+            self.touchdown = None
         if self.mood is not Mood.ACT:
             self.act = None
         if self.mood is not Mood.WALK or self.emotion is not None:
@@ -389,7 +402,8 @@ class Pet:
         self.pouncing = False
         self.aim_y = None
         if self.skin.rig is not None:
-            self.fall, self.fall_s, self.paws = 0.0, 0.0, 0.0
+            self.fall, self.fall_s, self.touchdown = 0.0, 0.0, None
+            self.hurled = _dist(self.vx, self.vy) >= HARD_THROW
             if abs(self.vx) > 30.0:
                 self.facing = 1 if self.vx > 0.0 else -1
 
@@ -930,11 +944,21 @@ class Pet:
             self.mood = Mood.LAND
             self.timer = 0.25
             if self.fall is not None:
-                self.fall = None
-                self.paws = self.timer = PAWS_S
+                self._touch_down()
             elif hard:
                 self.dizzy = DIZZY_S
                 self.timer = DIZZY_S
+
+    def _touch_down(self) -> None:
+        """The end of a throw: on its feet one way or another - or, thrown too hard, on its head."""
+        self.fall = None
+        if self.hurled:
+            self.touchdown, self.timer = "crash", CRASH_S
+            self.dizzy, self.sore = CRASH_S + DIZZY_S, SORE_S
+            return
+        self.touchdown = self.rng.choice([name for name in LANDINGS if name != self._last_landing])
+        self._last_landing = self.touchdown
+        self.timer = LANDINGS[self.touchdown]
 
     def _time_to_land(self, ledges: list[Ledge]) -> float:
         """Seconds until it comes down on something, as it is flying now; 0 with nothing below."""
@@ -985,6 +1009,9 @@ class Pet:
             self._leave(self.rng.choice((-1, 1)) * 160.0, -420.0)
 
     def _keep_inside(self, bounds: Bounds, ledges: list[Ledge]) -> None:
+        if self.fall is not None and self.hurled and abs(self.vx) > WALL_HURTS \
+                and not bounds.left + EDGE_MARGIN <= self.x <= bounds.right - EDGE_MARGIN:
+            self._say("!")
         if self.x < bounds.left + EDGE_MARGIN:
             self.x = bounds.left + EDGE_MARGIN
             self.vx = abs(self.vx) * 0.5

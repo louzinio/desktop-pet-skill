@@ -9,6 +9,7 @@ from desktop_pet.core import (
     AMIR,
     COSTUMES,
     EVERYDAY_ACTS,
+    LANDINGS,
     SKINS,
     Bounds,
     Ledge,
@@ -221,32 +222,102 @@ def test_interrupted_while_hanging_he_leaves_from_where_he_is(interrupt):
     assert pet.ledge is not None
 
 
-@pytest.mark.parametrize("vx, vy", [(0.0, 0.0), (500.0, -300.0), (-2600.0, -1200.0), (300.0, 2600.0)])
-def test_thrown_he_turns_onto_his_back_and_lands_on_all_fours(vx, vy):
-    pet = standing(x=650.0)
+def dropped(vx=0.0, vy=0.0, landing=None, skin=AMIR):
+    """Thrown from high up, and just come down - one particular way, if asked."""
+    pet = standing(skin)
     pet.grab()
     pet.drag_to(650.0, 150.0)
     step(pet, 20, ledges=[FLOOR])
+    if landing is not None:
+        pet.rng.choice = lambda options: landing if landing in options else options[0]
     pet.throw(vx, vy)
-    spins = []
+    looks = []
     while pet.mood is not Mood.LAND:
         step(pet, ledges=[FLOOR])
         if pet.mood is Mood.AIR:
-            spins.append(pet.rig.look.spin)
-        assert len(spins) < 600
+            looks.append((pet.rig.look.spin, dict(pet.rig.pose), pet.rig.look.eyes))
+        assert len(looks) < 600
+    return pet, looks
+
+
+@pytest.mark.parametrize("vx, vy", [(0.0, 0.0), (500.0, -300.0), (-900.0, -900.0), (300.0, 1400.0)])
+def test_thrown_he_turns_onto_his_back_and_lands_on_all_fours(vx, vy):
+    pet, looks = dropped(vx, vy, landing="paws")
+    spins = [spin for spin, _, _ in looks]
     turning = [spin for spin in spins if spin > 0.0]
-    if vy < 2600.0:
+    if vy < 1400.0:
         assert turning == sorted(turning) and any(170.0 < spin < 190.0 for spin in turning)
     else:
         assert not turning, "down before there is time for a turn"
     assert spins[-1] == 0.0, "still turning as he came down"
-    assert pet.y == FLOOR.y and pet.dizzy == 0.0 and pet.paws > 0.0
+    assert pet.y == FLOOR.y and pet.dizzy == 0.0 and pet.touchdown == "paws"
     step(pet, 12, ledges=[FLOOR])
     ground = [c for c, letter in enumerate(frame(pet)[-1]) if letter != "."]
     feet = [c for i, c in enumerate(ground) if i == 0 or c - ground[i - 1] > 1]
     assert len(feet) >= 4, "not on all fours"
     step(pet, 60, ledges=[FLOOR])
-    assert pet.paws == 0.0 and pet.fall is None and pet.mood is not Mood.LAND
+    assert pet.touchdown is None and pet.fall is None and pet.mood is not Mood.LAND
+
+
+def test_he_is_never_frozen_while_he_turns():
+    _, looks = dropped()
+    turning = [look for look in looks if look[0] > 0.0]
+    for (_, before, _), (_, after, _) in zip(turning, turning[6:]):
+        moved = sum(abs(after[joint] - before[joint]) for joint in ("ax", "ay", "fx", "fy", "lx", "ly", "rx", "ry"))
+        assert moved > 3.0, "his legs stand still in the air"
+    assert len({eyes for _, _, eyes in turning}) >= 2
+
+
+def test_he_lands_every_way_he_knows_and_never_the_same_twice_running():
+    pet = standing()
+    seen = []
+    for _ in range(40):
+        pet.grab()
+        pet.drag_to(650.0, 300.0)
+        pet.throw(100.0, 0.0)
+        while pet.mood is not Mood.LAND:
+            step(pet, ledges=[FLOOR])
+        seen.append(pet.touchdown)
+    assert set(seen) == set(LANDINGS)
+    assert all(a != b for a, b in zip(seen, seen[1:]))
+
+
+@pytest.mark.parametrize("skin", [AMIR, *COSTUMES], ids=lambda skin: skin.key)
+@pytest.mark.parametrize("landing", LANDINGS)
+def test_every_landing_is_on_the_ground_and_ends_on_his_feet(landing, skin):
+    pet, _ = dropped(landing=landing, skin=skin)
+    while pet.mood is Mood.LAND:
+        rows = frame(pet)
+        assert set(rows[-1]) != {"."}, "off the ground"
+        assert all(row[0] == row[-1] == "." for row in rows), "out of the picture"
+        step(pet, ledges=[FLOOR])
+    assert pet.rig.look.spin == 0.0 and abs(pet.rig.pose["lift"]) < 0.5 and pet.dizzy == 0.0
+
+
+def test_push_ups_go_down_and_up_three_times():
+    pet, _ = dropped(landing="pushups")
+    hips = []
+    while pet.mood is Mood.LAND:
+        step(pet, ledges=[FLOOR])
+        hips.append(pet.rig.pose["hip"])
+    lows = [i for i in range(1, len(hips) - 1) if hips[i] < 4.0 and hips[i - 1] >= 4.0]
+    assert len(lows) == 3
+
+
+@pytest.mark.parametrize("vx, vy", [(1700.0, -700.0), (-2600.0, -1200.0), (300.0, 2600.0)])
+def test_thrown_hard_he_takes_a_beating(vx, vy):
+    pet, looks = dropped(vx, vy)
+    assert pet.touchdown == "crash" and pet.dizzy > 0.0 and pet.sore > 0.0
+    step(pet, 12, ledges=[FLOOR])
+    assert 175.0 < pet.rig.look.spin < 185.0, "not on his head"
+    step(pet, 60, ledges=[FLOOR])
+    assert pet.rig.look.spin == 270.0, "not flat out"
+    assert pet.rig.look.eyes == "dizzy" and set(frame(pet)[-1]) != {"."}
+    while pet.mood is Mood.LAND:
+        step(pet, ledges=[FLOOR])
+    assert pet.rig.look.spin == 0.0 and pet.dizzy > 0.0 and pet.rig.look.sore
+    step(pet, 60 * 12, ledges=[FLOOR])
+    assert pet.dizzy == 0.0 and not pet.rig.look.sore
 
 
 @pytest.mark.parametrize("skin", [AMIR, *COSTUMES], ids=lambda skin: skin.key)
